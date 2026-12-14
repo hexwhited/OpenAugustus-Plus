@@ -590,10 +590,28 @@ public class Config {
       return gameSettings.ofLazyChunkLoading;
    }
 
+   private static void syncDisplaySize() {
+      int actualWidth = Math.max(1, Display.getWidth());
+      int actualHeight = Math.max(1, Display.getHeight());
+      if (actualWidth != mc.displayWidth || actualHeight != mc.displayHeight) {
+         mc.resize(actualWidth, actualHeight);
+      }
+   }
+
    public static void checkDisplayMode() {
       try {
+         // Refresh this cache on every check. It is captured once at startup, so a
+         // resolution/DPI change or a remote-desktop resize can leave a stale mode
+         // that is larger than the real drawable (for example 3840x2400 on a
+         // 2560x1600 panel). That makes the GUI use the wrong coordinate space.
+         DisplayMode currentDesktopMode = Display.getDesktopDisplayMode();
+         if (currentDesktopMode != null) {
+            desktopDisplayMode = currentDesktopMode;
+         }
+
          if (mc.isFullScreen()) {
             if (fullscreenModeChecked) {
+               syncDisplaySize();
                return;
             }
 
@@ -606,6 +624,7 @@ public class Config {
             }
 
             if (displayMode.getWidth() == fullscreenDimension.width && displayMode.getHeight() == fullscreenDimension.height) {
+               syncDisplaySize();
                return;
             }
 
@@ -615,25 +634,8 @@ public class Config {
             }
 
             Display.setDisplayMode(displayMode2);
-            mc.displayWidth = Display.getDisplayMode().getWidth();
-            mc.displayHeight = Display.getDisplayMode().getHeight();
-            if (mc.displayWidth <= 0) {
-               mc.displayWidth = 1;
-            }
-
-            if (mc.displayHeight <= 0) {
-               mc.displayHeight = 1;
-            }
-
-            if (mc.currentScreen != null) {
-               ScaledResolution sr = new ScaledResolution(mc);
-               int scaledWidth = sr.getScaledWidth();
-               int scaledHeight = sr.getScaledHeight();
-               mc.currentScreen.setWorldAndResolution(mc, scaledWidth, scaledHeight);
-            }
-
-            updateFramebufferSize();
             Display.setFullscreen(true);
+            syncDisplaySize();
             mc.gameSettings.updateVSync();
             GlStateManager.enableTexture2D();
          } else {

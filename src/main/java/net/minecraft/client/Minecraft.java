@@ -3809,42 +3809,32 @@ public class Minecraft implements IThreadListener {
    }
 
    public void toggleFullscreen() {
-
       try {
-         this.fullscreen = !this.fullscreen;
-         this.gameSettings.fullScreen = this.fullscreen;
-         if (this.fullscreen) {
+         boolean targetFullscreen = !this.fullscreen;
+         if (targetFullscreen) {
+            this.tempDisplayWidth = Math.max(1, Display.getWidth());
+            this.tempDisplayHeight = Math.max(1, Display.getHeight());
+            this.fullscreen = true;
+            this.gameSettings.fullScreen = true;
             this.updateDisplayMode();
-            this.displayWidth = Display.getDisplayMode().getWidth();
-            this.displayHeight = Display.getDisplayMode().getHeight();
-            if (this.displayWidth <= 0) {
-               this.displayWidth = 1;
+            DisplayMode desktopMode = Display.getDesktopDisplayMode();
+            if (desktopMode != null) {
+               Display.setDisplayMode(desktopMode);
             }
 
-            if (this.displayHeight <= 0) {
-               this.displayHeight = 1;
-            }
+            Display.setFullscreen(true);
          } else {
+            this.fullscreen = false;
+            this.gameSettings.fullScreen = false;
+            Display.setFullscreen(false);
             Display.setDisplayMode(new DisplayMode(this.tempDisplayWidth, this.tempDisplayHeight));
-            this.displayWidth = this.tempDisplayWidth;
-            this.displayHeight = this.tempDisplayHeight;
-            if (this.displayWidth <= 0) {
-               this.displayWidth = 1;
-            }
-
-            if (this.displayHeight <= 0) {
-               this.displayHeight = 1;
-            }
          }
 
-         WindowResizeListener.onWindowResize(this.displayWidth, this.displayHeight);
-         if (this.currentScreen != null) {
-            this.resize(this.displayWidth, this.displayHeight);
-         } else {
-            this.updateFramebufferSize();
-         }
-
-         Display.setFullscreen(this.fullscreen);
+         // The display mode and the real drawable can differ under DPI scaling.
+         // Always rebuild the GUI/framebuffers from the drawable size we actually got.
+         int actualWidth = Math.max(1, Display.getWidth());
+         int actualHeight = Math.max(1, Display.getHeight());
+         this.resize(actualWidth, actualHeight);
          Display.setVSyncEnabled(this.gameSettings.enableVsync);
          this.updateDisplay();
       } catch (Exception e) {
@@ -5892,7 +5882,7 @@ public class Minecraft implements IThreadListener {
       return this.currentServerData;
    }
 
-   private void resize(int n, int n2) {
+   public void resize(int n, int n2) {
       this.displayWidth = Math.max(1, n);
       boolean isControlFlowFlag = isControlFlowFlag();
       this.displayHeight = Math.max(1, n2);
@@ -6091,69 +6081,17 @@ public class Minecraft implements IThreadListener {
    }
 
    public void checkWindowResize() {
-      Minecraft mc = null;
-      boolean isControlFlowFlag = isControlFlowFlag();
-      int n = (this.fullscreen) ? 1 : 0;
-      if (!isControlFlowFlag) {
-         if (this.fullscreen) {
-            return;
-         }
-
-         n = (Display.wasResized()) ? 1 : 0;
+      int actualWidth = Display.getWidth();
+      int actualHeight = Display.getHeight();
+      if (actualWidth <= 0 || actualHeight <= 0) {
+         return;
       }
 
-      if (!isControlFlowFlag) {
-         if (n == 0) {
-            return;
-         }
-
-         n = this.displayWidth;
+      if (actualWidth == this.displayWidth && actualHeight == this.displayHeight) {
+         return;
       }
 
-      int n2 = n;
-      int displayHeight2 = this.displayHeight;
-      this.displayWidth = Display.getWidth();
-      this.displayHeight = Display.getHeight();
-      n = this.displayWidth;
-      exitBlock:
-      if (!isControlFlowFlag) {
-         if (this.displayWidth == n2) {
-            n = this.displayHeight;
-            if (isControlFlowFlag) {
-               break exitBlock;
-            }
-
-            if (this.displayHeight == displayHeight2) {
-               return;
-            }
-         }
-
-         n = this.displayWidth;
-      }
-
-      exitBlock2: {
-         if (!isControlFlowFlag) {
-            if (n <= 0) {
-               this.displayWidth = 1;
-            }
-
-            mc = this;
-            if (isControlFlowFlag) {
-               break exitBlock2;
-            }
-
-            n = this.displayHeight;
-         }
-
-         if (n <= 0) {
-            this.displayHeight = 1;
-         }
-
-         mc = this;
-      }
-
-      int displayHeight3 = this.displayHeight;
-      mc.resize(this.displayWidth, displayHeight3);
+      this.resize(actualWidth, actualHeight);
    }
 
    public static int getDebugFPS() {
