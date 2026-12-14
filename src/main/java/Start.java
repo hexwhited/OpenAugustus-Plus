@@ -7,6 +7,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import net.augustus.utils.OSUtil;
+import net.augustus.utils.WindowsDpi;
 import net.minecraft.client.main.Main;
 
 public class Start {
@@ -19,6 +20,7 @@ public class Start {
    }
 
    public static void main(String[] args) {
+      WindowsDpi.enable();
       setupNativeLibraryPaths();
       String[] safeArgs = args != null ? args : new String[0];
       List<String> finalArgs = new ArrayList<>();

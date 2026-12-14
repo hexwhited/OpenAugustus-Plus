@@ -24,6 +24,7 @@ public class Main {
    }
 
    public static void main(String[] args) {
+      net.augustus.utils.WindowsDpi.enable();
       System.setProperty("java.net.preferIPv4Stack", "true");
       OptionParser optionParser = new OptionParser();
       optionParser.allowsUnrecognizedOptions();

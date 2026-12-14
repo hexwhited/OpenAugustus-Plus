@@ -591,8 +591,8 @@ public class Config {
    }
 
    private static void syncDisplaySize() {
-      int actualWidth = Math.max(1, Display.getWidth());
-      int actualHeight = Math.max(1, Display.getHeight());
+      int actualWidth = Minecraft.getDrawableWidth();
+      int actualHeight = Minecraft.getDrawableHeight();
       if (actualWidth != mc.displayWidth || actualHeight != mc.displayHeight) {
          mc.resize(actualWidth, actualHeight);
       }
@@ -633,6 +633,9 @@ public class Config {
                return;
             }
 
+            // Changing the mode while the window is already fullscreen leaves the AWT canvas at
+            // its old size on Windows, so leave fullscreen first and re-enter afterwards.
+            Display.setFullscreen(false);
             Display.setDisplayMode(displayMode2);
             Display.setFullscreen(true);
             syncDisplaySize();

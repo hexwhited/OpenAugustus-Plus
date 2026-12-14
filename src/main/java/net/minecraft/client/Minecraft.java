@@ -23,6 +23,7 @@ import com.mojang.authlib.properties.PropertyMap;
 import com.mojang.authlib.yggdrasil.YggdrasilAuthenticationService;
 import com.viaversion.viaversion.api.protocol.version.ProtocolVersion;
 import de.florianmichael.dietrichevents2.StateTypes;
+import java.awt.Canvas;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
@@ -56,6 +57,7 @@ import net.augustus.events.listeners.WindowResizeListener;
 import net.augustus.render.GpuVendorDetector;
 import net.augustus.commands.impl.ClickerCommand;
 import net.augustus.utils.HolidayDetector;
+import net.augustus.utils.WindowsDpi;
 import net.augustus.utils.network.PacketFlushMarker;
 import net.augustus.events.EventKey;
 import net.augustus.ClientManagers;
@@ -3808,20 +3810,32 @@ public class Minecraft implements IThreadListener {
       this.loadWorld(world, "");
    }
 
+   /**
+    * Real size of the drawable surface. The LWJGL display mode can report the native resolution
+    * while the AWT canvas is still virtualised (Windows DPI scaling of a non aware process), so the
+    * canvas is the only reliable source for framebuffer and mouse coordinate scaling.
+    */
+   public static int getDrawableWidth() {
+      Canvas parent = Display.getParent();
+      int parentWidth = parent == null ? 0 : parent.getWidth();
+      return parentWidth > 0 ? parentWidth : Math.max(1, Display.getWidth());
+   }
+
+   public static int getDrawableHeight() {
+      Canvas parent = Display.getParent();
+      int parentHeight = parent == null ? 0 : parent.getHeight();
+      return parentHeight > 0 ? parentHeight : Math.max(1, Display.getHeight());
+   }
+
    public void toggleFullscreen() {
       try {
          boolean targetFullscreen = !this.fullscreen;
          if (targetFullscreen) {
-            this.tempDisplayWidth = Math.max(1, Display.getWidth());
-            this.tempDisplayHeight = Math.max(1, Display.getHeight());
+            this.tempDisplayWidth = getDrawableWidth();
+            this.tempDisplayHeight = getDrawableHeight();
             this.fullscreen = true;
             this.gameSettings.fullScreen = true;
             this.updateDisplayMode();
-            DisplayMode desktopMode = Display.getDesktopDisplayMode();
-            if (desktopMode != null) {
-               Display.setDisplayMode(desktopMode);
-            }
-
             Display.setFullscreen(true);
          } else {
             this.fullscreen = false;
@@ -3832,8 +3846,8 @@ public class Minecraft implements IThreadListener {
 
          // The display mode and the real drawable can differ under DPI scaling.
          // Always rebuild the GUI/framebuffers from the drawable size we actually got.
-         int actualWidth = Math.max(1, Display.getWidth());
-         int actualHeight = Math.max(1, Display.getHeight());
+         int actualWidth = getDrawableWidth();
+         int actualHeight = getDrawableHeight();
          this.resize(actualWidth, actualHeight);
          Display.setVSyncEnabled(this.gameSettings.enableVsync);
          this.updateDisplay();
@@ -6037,7 +6051,19 @@ public class Minecraft implements IThreadListener {
          }
       }
 
-      Display.setDisplayMode(new DisplayMode(this.displayWidth, this.displayHeight));
+      int initialWidth = this.displayWidth;
+      int initialHeight = this.displayHeight;
+      if (this.gameSettings.overrideWidth <= 0 && this.gameSettings.overrideHeight <= 0) {
+         // The process is DPI aware now, so the default 854x480 window would look 1.5x smaller on a
+         // scaled display. Keep the familiar window size in real pixels.
+         double dpiScale = WindowsDpi.getScale();
+         if (dpiScale > 1.0D) {
+            initialWidth = (int)Math.round(initialWidth * dpiScale);
+            initialHeight = (int)Math.round(initialHeight * dpiScale);
+         }
+      }
+
+      Display.setDisplayMode(new DisplayMode(Math.max(1, initialWidth), Math.max(1, initialHeight)));
    }
 
    public static LanguageManager accessMcLanguageManager(Minecraft mc) {
@@ -6081,8 +6107,8 @@ public class Minecraft implements IThreadListener {
    }
 
    public void checkWindowResize() {
-      int actualWidth = Display.getWidth();
-      int actualHeight = Display.getHeight();
+      int actualWidth = getDrawableWidth();
+      int actualHeight = getDrawableHeight();
       if (actualWidth <= 0 || actualHeight <= 0) {
          return;
       }
