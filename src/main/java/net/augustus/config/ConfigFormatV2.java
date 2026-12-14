@@ -12,6 +12,7 @@ import java.util.GregorianCalendar;
 import java.util.Map.Entry;
 import java.util.Set;
 import net.augustus.modules.AbstractFeature;
+import net.augustus.modules.Categorys;
 import net.augustus.modules.FeatureBase;
 import net.augustus.modules.Module;
 import net.augustus.modules.ModuleManager;
@@ -34,6 +35,14 @@ public class ConfigFormatV2 implements ModuleConfigCodec {
       return (String[])list.toArray(new String[0]);
    }
 
+   private static boolean shouldLoadModuleProperty(Module module) {
+      if (module.isLoadFromConfig()) {
+         return true;
+      }
+
+      return module.getCategorys() == Categorys.RENDER && ClientSettingsConfigFile.loadsRenderParametersFromConfigs();
+   }
+
    private static Boolean shouldLoadProperty(ConfigProperty configProperty) {
       FeatureBase featureBase = configProperty.getFeatureBase();
       if (!(featureBase instanceof Module)) {
@@ -41,10 +50,10 @@ public class ConfigFormatV2 implements ModuleConfigCodec {
       } else {
          if (!(configProperty instanceof AbstractFeature)) {
             if (configProperty.getName().equals("M_T")) {
-               return ((Module)featureBase).isLoadFromConfig();
+               return shouldLoadModuleProperty((Module)featureBase);
             } else {
                return Augustus.getInstance().getModuleManager().clientSettings.loadKeysFromConfigs.getValue() && configProperty.getName().equals("M_K")
-                  ? ((Module)featureBase).isLoadFromConfig()
+                  ? shouldLoadModuleProperty((Module)featureBase)
                   : false;
             }
          } else {
@@ -56,9 +65,9 @@ public class ConfigFormatV2 implements ModuleConfigCodec {
             } else if (name.endsWith("Groupygroupy")) {
                return false;
             } else if (name.contains("Blur")) {
-               return moduleManager.blur.isLoadFromConfig();
+               return shouldLoadModuleProperty(moduleManager.blur);
             } else {
-               return name.contains("Shadow") ? moduleManager.shadow.isLoadFromConfig() : ((Module)featureBase).isLoadFromConfig();
+               return name.contains("Shadow") ? shouldLoadModuleProperty(moduleManager.shadow) : shouldLoadModuleProperty((Module)featureBase);
             }
          }
       }

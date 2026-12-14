@@ -4,6 +4,7 @@ import net.augustus.Augustus;
 import net.augustus.ClientManagers;
 import net.augustus.clickgui.ClickGuiWindow;
 import net.augustus.clickgui.CreateConfigScreen;
+import net.augustus.config.ClientSettingsConfigFile;
 import net.augustus.config.ConfigManager;
 import net.augustus.config.ModuleConfigStorage;
 import net.augustus.font.CustomFontUtil;
@@ -156,6 +157,10 @@ public class ConfigSystemPanel extends ClickGuiWindow {
 
    private static String getFolderSubDirectory(String folder) {
       return folder.isEmpty() ? "configs" : "configs" + File.separator + folder;
+   }
+
+   private static String getLoadRenderParametersLabel() {
+      return "Render params: " + (ClientSettingsConfigFile.loadsRenderParametersFromConfigs() ? "On" : "Off");
    }
 
    public String getTargetFolder() {
@@ -784,6 +789,21 @@ public class ConfigSystemPanel extends ClickGuiWindow {
          );
          double d22 = d;
          headerFont6.drawString("Refresh", d22, d20, hoveredColor5);
+         CustomFontUtil headerFont7 = this.headerFont;
+         String renderConfigLabel = getLoadRenderParametersLabel();
+         int renderConfigLabelWidth = (int)headerFont7.getStringWidth(renderConfigLabel);
+         double d24 = (double)((int)((float)(n3 * 2) + (float)n3 / 2.0F - (float)renderConfigLabelWidth / 2.0F));
+         int hoveredColor6 = RenderUtil.getHoveredColor(
+            colorInt2,
+            0.2,
+            n,
+            n2,
+            (int)((float)(n3 * 2) + (float)n3 / 2.0F - (float)renderConfigLabelWidth / 2.0F - 10.0F),
+            222,
+            (int)this.itemFont.getStringWidth(renderConfigLabel) + 20,
+            (int)this.itemFont.getFontHeight() + 6
+         );
+         headerFont7.drawString(renderConfigLabel, d24, 222.0, hoveredColor6);
 
          CustomFontUtil headerFont8 = this.headerFont;
          d = (double)((int)((float)(n3 * 2) + (float)n3 / 2.0F - DELETE_BUTTON_WIDTH / 2.0F));
@@ -964,6 +984,23 @@ public class ConfigSystemPanel extends ClickGuiWindow {
           {
             this.downloadOnlineConfigs();
             ClientSounds.playSound(ClientSounds.AUGUSTUS_TEXTURE);
+         }
+
+         f2 = (float)(n * 2) + (float)n / 2.0F;
+         String renderConfigLabel = getLoadRenderParametersLabel();
+         f2 = (float)((int)(f2 - this.headerFont.getStringWidth(renderConfigLabel) / 2.0F - 10.0F));
+         if (RenderUtil.isHovered(
+            f2,
+            222.0F,
+            (float)((int)this.itemFont.getStringWidth(renderConfigLabel) + 20),
+            (float)((int)this.itemFont.getFontHeight() + 6),
+            mouseX,
+            mouseY
+         )) {
+            boolean loadRenderParameters = !ClientSettingsConfigFile.loadsRenderParametersFromConfigs();
+            ClientSettingsConfigFile.LOAD_RENDER_PARAMETERS.setValue(loadRenderParameters);
+            ClientSounds.playSound(ClientSounds.AUGUSTUS_TEXTURE);
+            notifyConfigStatus("Config render parameters: " + (loadRenderParameters ? "§aOn" : "§cOff"), NotificationLevel.INFO);
          }
 
          f2 = (float)(n * 2) + (float)n / 2.0F;
