@@ -58,6 +58,7 @@ import net.augustus.render.GpuVendorDetector;
 import net.augustus.commands.impl.ClickerCommand;
 import net.augustus.utils.HolidayDetector;
 import net.augustus.utils.WindowsDpi;
+import net.augustus.utils.WindowsFullscreen;
 import net.augustus.utils.network.PacketFlushMarker;
 import net.augustus.events.EventKey;
 import net.augustus.ClientManagers;
@@ -3835,20 +3836,42 @@ public class Minecraft implements IThreadListener {
             this.tempDisplayHeight = getDrawableHeight();
             this.fullscreen = true;
             this.gameSettings.fullScreen = true;
-            this.updateDisplayMode();
-            Display.setFullscreen(true);
+            DisplayMode desktopMode = Display.getDesktopDisplayMode();
+            int width = desktopMode != null ? desktopMode.getWidth() : getDrawableWidth();
+            int height = desktopMode != null ? desktopMode.getHeight() : getDrawableHeight();
+            // Stretch the existing window instead of calling Display.setFullscreen: LWJGL destroys
+            // and recreates the native window for that, and on this client the new window ends up
+            // without keyboard and mouse input while the picture still looks fine.
+            if (!WindowsFullscreen.enter(width, height)) {
+               this.updateDisplayMode();
+               Display.setFullscreen(true);
+            }
          } else {
             this.fullscreen = false;
             this.gameSettings.fullScreen = false;
-            Display.setFullscreen(false);
-            Display.setDisplayMode(new DisplayMode(this.tempDisplayWidth, this.tempDisplayHeight));
+            if (!WindowsFullscreen.exit()) {
+               Display.setFullscreen(false);
+               Display.setDisplayMode(new DisplayMode(this.tempDisplayWidth, this.tempDisplayHeight));
+            }
          }
 
-         // The display mode and the real drawable can differ under DPI scaling.
-         // Always rebuild the GUI/framebuffers from the drawable size we actually got.
+         // The new window size arrives asynchronously through WM_SIZE, so pump the message queue
+         // once before the framebuffer and the GUI scaling are rebuilt from the drawable size.
+         Display.update();
+         if (!Display.isActive()) {
+            WindowsFullscreen.focus();
+            Display.update();
+         }
+
          int actualWidth = getDrawableWidth();
          int actualHeight = getDrawableHeight();
          this.resize(actualWidth, actualHeight);
+         // Re-apply the mouse grab so the cursor clipping matches the new window bounds.
+         if (Mouse.isCreated() && Mouse.isGrabbed()) {
+            Mouse.setGrabbed(false);
+            Mouse.setGrabbed(true);
+         }
+
          Display.setVSyncEnabled(this.gameSettings.enableVsync);
          this.updateDisplay();
       } catch (Exception e) {
@@ -6063,7 +6086,12 @@ public class Minecraft implements IThreadListener {
          }
       }
 
-      Display.setDisplayMode(new DisplayMode(Math.max(1, initialWidth), Math.max(1, initialHeight)));
+      // Keep displayWidth/displayHeight equal to the window that is actually created. The splash
+      // screen and the first framebuffer are built from these values before any resize happens, so
+      // a mismatch leaves the game drawing into a small corner of the window.
+      this.displayWidth = Math.max(1, initialWidth);
+      this.displayHeight = Math.max(1, initialHeight);
+      Display.setDisplayMode(new DisplayMode(this.displayWidth, this.displayHeight));
    }
 
    public static LanguageManager accessMcLanguageManager(Minecraft mc) {

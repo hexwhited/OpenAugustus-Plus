@@ -609,6 +609,15 @@ public class Config {
             desktopDisplayMode = currentDesktopMode;
          }
 
+         // Borderless fullscreen keeps the LWJGL display mode untouched on purpose. Switching it
+         // would destroy and recreate the window, so only keep the framebuffer in sync here.
+         if (net.augustus.utils.WindowsFullscreen.isBorderless()) {
+            fullscreenModeChecked = true;
+            desktopModeChecked = false;
+            syncDisplaySize();
+            return;
+         }
+
          if (mc.isFullScreen()) {
             if (fullscreenModeChecked) {
                syncDisplaySize();
