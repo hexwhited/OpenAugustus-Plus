@@ -110,6 +110,67 @@ public final class WindowsFullscreen {
       }
    }
 
+   /**
+    * Screen size in the coordinate space this process uses for windows: real pixels when the JVM is
+    * DPI aware, the virtualised 96 DPI pixels when it is not. Always use this for window geometry,
+    * {@code Display.getDesktopDisplayMode()} reports physical pixels and mismatches on scaled or
+    * 1080p displays.
+    */
+   public static int getScreenWidth() {
+      if (!isWindows()) {
+         return 0;
+      }
+
+      try {
+         return User32.INSTANCE.GetSystemMetrics(0);
+      } catch (Throwable ignored) {
+         return 0;
+      }
+   }
+
+   public static int getScreenHeight() {
+      if (!isWindows()) {
+         return 0;
+      }
+
+      try {
+         return User32.INSTANCE.GetSystemMetrics(1);
+      } catch (Throwable ignored) {
+         return 0;
+      }
+   }
+
+   /** Real client area of the game window, in pixels. */
+   public static int getClientWidth() {
+      return getClientRect()[0];
+   }
+
+   public static int getClientHeight() {
+      return getClientRect()[1];
+   }
+
+   private static int[] getClientRect() {
+      if (!isWindows()) {
+         return new int[]{0, 0};
+      }
+
+      try {
+         Pointer hWnd = window != null ? window : findWindow();
+         if (hWnd == null) {
+            return new int[]{0, 0};
+         }
+
+         com.sun.jna.Memory memory = new com.sun.jna.Memory(16L);
+         if (!User32.INSTANCE.GetClientRect(hWnd, memory)) {
+            return new int[]{0, 0};
+         }
+
+         return new int[]{memory.getInt(8L), memory.getInt(12L)};
+      } catch (Throwable ignored) {
+         return new int[]{0, 0};
+      }
+   }
+
    /** Brings the game window back to the foreground, used when the resize loses the activation. */
    public static void focus() {
       if (!isWindows()) {
@@ -192,6 +253,10 @@ public final class WindowsFullscreen {
       boolean SetWindowPos(Pointer hWnd, Pointer insertAfter, int x, int y, int width, int height, int flags);
 
       boolean GetWindowRect(Pointer hWnd, Pointer rect);
+
+      boolean GetClientRect(Pointer hWnd, Pointer rect);
+
+      int GetSystemMetrics(int index);
 
       int GetWindowThreadProcessId(Pointer hWnd, int[] processId);
    }

@@ -3812,17 +3812,28 @@ public class Minecraft implements IThreadListener {
    }
 
    /**
-    * Real size of the drawable surface. The LWJGL display mode can report the native resolution
-    * while the AWT canvas is still virtualised (Windows DPI scaling of a non aware process), so the
-    * canvas is the only reliable source for framebuffer and mouse coordinate scaling.
+    * Real size of the drawable surface. The LWJGL display mode can report physical pixels while the
+    * window is created in the virtualised 96 DPI space (Windows scaling of a process that is not DPI
+    * aware), so the native client rectangle is the only reliable source on every screen: 2560x1600
+    * at 150%, 1920x1080 at 100% and any scaling in between.
     */
    public static int getDrawableWidth() {
+      int clientWidth = WindowsFullscreen.getClientWidth();
+      if (clientWidth > 0) {
+         return clientWidth;
+      }
+
       Canvas parent = Display.getParent();
       int parentWidth = parent == null ? 0 : parent.getWidth();
       return parentWidth > 0 ? parentWidth : Math.max(1, Display.getWidth());
    }
 
    public static int getDrawableHeight() {
+      int clientHeight = WindowsFullscreen.getClientHeight();
+      if (clientHeight > 0) {
+         return clientHeight;
+      }
+
       Canvas parent = Display.getParent();
       int parentHeight = parent == null ? 0 : parent.getHeight();
       return parentHeight > 0 ? parentHeight : Math.max(1, Display.getHeight());
@@ -3837,8 +3848,15 @@ public class Minecraft implements IThreadListener {
             this.fullscreen = true;
             this.gameSettings.fullScreen = true;
             DisplayMode desktopMode = Display.getDesktopDisplayMode();
-            int width = desktopMode != null ? desktopMode.getWidth() : getDrawableWidth();
-            int height = desktopMode != null ? desktopMode.getHeight() : getDrawableHeight();
+            // Size the window in the coordinate space it is created in. The desktop display mode
+            // reports physical pixels, which overshoots by the DPI factor on a scaled display and
+            // produces an oversized, cropped picture on other resolutions such as 1920x1080.
+            int width = WindowsFullscreen.getScreenWidth();
+            int height = WindowsFullscreen.getScreenHeight();
+            if (width <= 0 || height <= 0) {
+               width = desktopMode != null ? desktopMode.getWidth() : getDrawableWidth();
+               height = desktopMode != null ? desktopMode.getHeight() : getDrawableHeight();
+            }
             // Stretch the existing window instead of calling Display.setFullscreen: LWJGL destroys
             // and recreates the native window for that, and on this client the new window ends up
             // without keyboard and mouse input while the picture still looks fine.
@@ -6084,6 +6102,18 @@ public class Minecraft implements IThreadListener {
             initialWidth = (int)Math.round(initialWidth * dpiScale);
             initialHeight = (int)Math.round(initialHeight * dpiScale);
          }
+      }
+
+      // Never create a window that does not fit the screen, otherwise the client area gets clamped
+      // by Windows and the framebuffer would be larger than the drawable again.
+      int screenWidth = WindowsFullscreen.getScreenWidth();
+      int screenHeight = WindowsFullscreen.getScreenHeight();
+      if (screenWidth > 0 && initialWidth > screenWidth) {
+         initialWidth = screenWidth;
+      }
+
+      if (screenHeight > 0 && initialHeight > screenHeight - 64) {
+         initialHeight = Math.max(1, screenHeight - 64);
       }
 
       // Keep displayWidth/displayHeight equal to the window that is actually created. The splash
