@@ -2,6 +2,7 @@ package net.augustus.modules.combat;
 
 import net.minecraft.util.MovingObjectPosition;
 import java.awt.Color;
+import net.augustus.ClientManagers;
 import net.augustus.modules.Categorys;
 import net.augustus.modules.Module;
 import net.augustus.utils.rotation.RotationUtil;
@@ -9,7 +10,10 @@ import net.augustus.settings.MultiOptionSetting;
 import net.augustus.settings.options.MoveHelperModeOption;
 import net.augustus.events.listeners.LoadWorldListener;
 import net.augustus.events.EventLoadWorld;
+import net.augustus.events.EventSprint;
 import net.augustus.events.listeners.MoveInputListener;
+import net.augustus.events.listeners.SprintListener;
+import net.augustus.utils.world.BlockUtil;
 import net.augustus.utils.math.MathStatisticsUtil;
 import net.augustus.utils.combat.CombatTargetUtil;
 import net.augustus.events.EventMoveInput;
@@ -27,12 +31,28 @@ import net.augustus.utils.TimeHelper;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.potion.Potion;
 import net.minecraft.util.Vec3;
+import java.util.concurrent.ThreadLocalRandom;
 
-public class MoveHelper extends Module implements LoadWorldListener, MoveInputListener, AttackEntityListener, TickListener, SoundListener {
+public class MoveHelper extends Module implements LoadWorldListener, MoveInputListener, AttackEntityListener, TickListener, SoundListener, SprintListener {
    private boolean shouldHitSelect;
    public final MultiOptionSetting modes;
    public final DoubleValue combos;
    private final BooleanValue doNotBreakCombosWhilePlayerHasJumpboost;
+   private final DoubleValue hitSelectHurtTime;
+   private final DoubleValue hitSelectChance;
+   private final DoubleValue hitSelectMinRange;
+   private final DoubleValue hitSelectMaxRange;
+   private final BooleanValue hitSelectOnlySprinting;
+   private boolean externalAttackBlock;
+   private EntityLivingBase hitSelectRollTarget;
+   private int hitSelectRollTicksExisted;
+   private boolean hitSelectRollPassed;
+   private final DoubleValue rangeControlDistance;
+   private final BooleanValue rangeControlOnlyAfterHit;
+   private boolean rangeControlActive;
+   private boolean rangeControlStartSprint;
+   private boolean rangeControlArmed;
+   private EntityLivingBase rangeControlTarget;
    private int incomingComboHits;
    private int hitSelectTicks;
    private final TickCounter tickCounter;
@@ -56,6 +76,20 @@ public class MoveHelper extends Module implements LoadWorldListener, MoveInputLi
       this.playerFallHurtTimer = new TimeHelper();
       this.targetFallHurtTimer = new TimeHelper();
       this.previousShouldHitSelect = false;
+      SettingVisibilityCondition hitSelectSelected = () -> MoveHelperModeOption.isOptionSelected(MoveHelperModeOption.HIT_SELECT);
+      this.hitSelectHurtTime = (DoubleValue)((DoubleValue)new DoubleValue(this, "HitSelectHurtTime", 0.0, 0.0, 9.0, 0)).visibleWhen(hitSelectSelected);
+      this.hitSelectChance = (DoubleValue)((DoubleValue)new DoubleValue(this, "HitSelectChance", 100.0, 0.0, 100.0, 0)).visibleWhen(hitSelectSelected);
+      this.hitSelectMinRange = (DoubleValue)((DoubleValue)new DoubleValue(this, "HitSelectMinRange", 0.0, 0.0, 6.0, 1)).visibleWhen(hitSelectSelected);
+      this.hitSelectMaxRange = (DoubleValue)((DoubleValue)new DoubleValue(this, "HitSelectMaxRange", 4.0, 0.0, 6.0, 1)).visibleWhen(hitSelectSelected);
+      this.hitSelectOnlySprinting = (BooleanValue)new BooleanValue(this, "HitSelectOnlySprinting", false).withVisibility(hitSelectSelected);
+      this.externalAttackBlock = false;
+      this.hitSelectRollTarget = null;
+      this.hitSelectRollTicksExisted = -1;
+      this.hitSelectRollPassed = true;
+      SettingVisibilityCondition rangeControlSelected = () -> MoveHelperModeOption.isOptionSelected(MoveHelperModeOption.RANGE_CONTROL);
+      this.rangeControlDistance = (DoubleValue)((DoubleValue)new DoubleValue(this, "RangeControlDistance", 3.5, 1.0, 6.0, 1)).visibleWhen(rangeControlSelected);
+      this.rangeControlOnlyAfterHit = (BooleanValue)new BooleanValue(this, "RangeControlOnlyAfterHit", true).withVisibility(rangeControlSelected);
+      this.resetRangeControlState();
    }
 
    @Override
@@ -68,6 +102,8 @@ public class MoveHelper extends Module implements LoadWorldListener, MoveInputLi
       this.currentTarget = null;
       this.hitSelectTicks = 0;
       this.incomingComboHits = 0;
+      this.resetRangeControlState();
+      this.externalAttackBlock = false;
    }
 
    @Override
@@ -76,6 +112,8 @@ public class MoveHelper extends Module implements LoadWorldListener, MoveInputLi
       this.toggleEventSubscription((byte)40);
       this.toggleEventSubscription((byte)35);
       this.toggleEventSubscription((byte)17);
+      this.toggleEventSubscription((byte)1);
+      this.toggleEventSubscription((byte)36, 100);
    }
 
    @Override
@@ -92,6 +130,10 @@ public class MoveHelper extends Module implements LoadWorldListener, MoveInputLi
       this.lastTarget = this.currentTarget;
       if (MoveHelperModeOption.HIT_SELECTION.isSelected()) {
          this.updateHitSelection();
+      }
+
+      if (!MoveHelperModeOption.RANGE_CONTROL.isSelected()) {
+         this.resetRangeControlState();
       }
    }
 
@@ -130,6 +172,10 @@ public class MoveHelper extends Module implements LoadWorldListener, MoveInputLi
       if (MoveHelperModeOption.COMBO_BREAKER.isSelected()) {
          this.applyComboBreaker(event);
       }
+
+      if (MoveHelperModeOption.RANGE_CONTROL.isSelected()) {
+         this.updateRangeControl();
+      }
    }
 
    @Override
@@ -141,6 +187,13 @@ public class MoveHelper extends Module implements LoadWorldListener, MoveInputLi
    public void onAttackEntity(EventAttackEntity event) {
       if (event.getTarget() instanceof EntityLivingBase) {
          this.lastTarget = (EntityLivingBase)event.getTarget();
+         if (MoveHelperModeOption.RANGE_CONTROL.isSelected()) {
+            EntityLivingBase activeTarget = CombatTargetUtil.getActiveTarget();
+            if (activeTarget == null || activeTarget == event.getTarget()) {
+               this.rangeControlArmed = true;
+               this.rangeControlTarget = (EntityLivingBase)event.getTarget();
+            }
+         }
       }
    }
 
@@ -148,6 +201,132 @@ public class MoveHelper extends Module implements LoadWorldListener, MoveInputLi
    public void onLoadWorld(EventLoadWorld event) {
       this.lastTarget = null;
       this.currentTarget = null;
+      this.resetRangeControlState();
+      this.externalAttackBlock = false;
+   }
+
+   @Override
+   public void onSprint3(EventSprint event) {
+      if (!MoveHelperModeOption.RANGE_CONTROL.isSelected()) {
+         return;
+      }
+
+      if (this.rangeControlActive) {
+         event.setSprintKeyDown(false);
+         event.setForceSprint(false);
+      } else if (this.rangeControlStartSprint) {
+         event.setSprintKeyDown(true);
+      }
+   }
+
+   private void resetRangeControlState() {
+      this.rangeControlActive = false;
+      this.rangeControlStartSprint = false;
+      this.rangeControlArmed = false;
+      this.rangeControlTarget = null;
+   }
+
+   private void updateRangeControl() {
+      this.rangeControlActive = false;
+      this.rangeControlStartSprint = false;
+      if (mc.thePlayer == null || mc.theWorld == null) {
+         this.resetRangeControlState();
+         return;
+      }
+
+      if (BlockUtil.isScaffoldActiveAndValid() || mc.thePlayer.isOnLadder()) {
+         return;
+      }
+
+      if (ClientManagers.moduleManager.targetStrafe.isToggled() && ClientManagers.moduleManager.targetStrafe.target != null) {
+         return;
+      }
+
+      EntityLivingBase target = CombatTargetUtil.getActiveTarget();
+      if (target == null) {
+         target = this.currentTarget;
+      }
+
+      if (target == null || target == mc.thePlayer || target.isDead || mc.thePlayer.getDistanceToEntity(target) > 8.0F) {
+         this.resetRangeControlState();
+         return;
+      }
+
+      if (this.rangeControlTarget != target) {
+         this.resetRangeControlState();
+      }
+
+      if (this.rangeControlOnlyAfterHit.getValue() && !this.rangeControlArmed) {
+         return;
+      }
+
+      double distance = (double)mc.thePlayer.getDistanceToEntityBox(target);
+      if (distance >= this.rangeControlDistance.getValue()) {
+         return;
+      }
+
+      if (target.hurtTime <= 1) {
+         this.rangeControlStartSprint = true;
+         return;
+      }
+
+      this.rangeControlActive = true;
+      if (mc.thePlayer.isSprinting()) {
+         mc.thePlayer.setSprinting(false);
+      }
+   }
+
+   public boolean shouldBlockHitSelect(EntityLivingBase target) {
+      if (this.externalAttackBlock) {
+         return true;
+      }
+
+      if (!this.isToggled() || target == null || mc.thePlayer == null || !MoveHelperModeOption.HIT_SELECT.isSelected()) {
+         return false;
+      }
+
+      if ((double)target.hurtTime <= this.hitSelectHurtTime.getValue()) {
+         return false;
+      }
+
+      double distance = (double)mc.thePlayer.getDistanceToEntityBox(target);
+      if (distance < this.hitSelectMinRange.getValue() || distance > this.hitSelectMaxRange.getValue()) {
+         return false;
+      }
+
+      if (this.hitSelectOnlySprinting.getValue() && !mc.thePlayer.isSprinting()) {
+         return false;
+      }
+
+      return this.rollHitSelectChance(target);
+   }
+
+   private boolean rollHitSelectChance(EntityLivingBase target) {
+      double chance = this.hitSelectChance.getValue();
+      if (chance >= 100.0) {
+         return true;
+      }
+
+      if (chance <= 0.0) {
+         return false;
+      }
+
+      int ticks = mc.thePlayer != null ? mc.thePlayer.ticksExisted : 0;
+      if (this.hitSelectRollTarget != target || this.hitSelectRollTicksExisted != ticks) {
+         this.hitSelectRollTarget = target;
+         this.hitSelectRollTicksExisted = ticks;
+         this.hitSelectRollPassed = ThreadLocalRandom.current().nextDouble(100.0) < chance;
+      }
+
+      return this.hitSelectRollPassed;
+   }
+
+   public void setExternalAttackBlock(boolean flag) {
+      this.externalAttackBlock = flag;
+   }
+
+   public boolean isRangeControlActive() {
+      return this.rangeControlActive;
    }
 
    private void updateHitSelection() {

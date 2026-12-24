@@ -1,24 +1,50 @@
 package net.augustus.modules.render;
 
 import java.awt.Color;
-import net.augustus.modules.Categorys;
-import net.augustus.modules.Module;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ThreadLocalRandom;
+import net.augustus.Augustus;
+import net.augustus.events.EventLoadWorld;
 import net.augustus.events.EventPacket;
 import net.augustus.events.EventWorldColor;
+import net.augustus.events.EventWorldTime;
+import net.augustus.events.listeners.LoadWorldListener;
+import net.augustus.events.listeners.PacketListener;
+import net.augustus.events.listeners.RenderListener;
 import net.augustus.events.listeners.WorldColorListener;
 import net.augustus.events.listeners.WorldTimeListener;
-import net.augustus.settings.ColorSetting;
-import net.augustus.events.EventWorldTime;
-import net.augustus.Augustus;
-import net.augustus.settings.SettingChangeListener;
-import net.augustus.events.listeners.PacketListener;
-import net.augustus.settings.SettingVisibilityCondition;
+import net.augustus.modules.Categorys;
+import net.augustus.modules.Module;
+import net.augustus.render.RenderUtil;
+import net.augustus.render.StencilUtil;
 import net.augustus.settings.BooleanValue;
+import net.augustus.settings.ColorSetting;
 import net.augustus.settings.DoubleValue;
-import net.minecraft.network.Packet;
+import net.augustus.settings.SettingGroup;
+import net.augustus.settings.SettingVisibilityCondition;
+import net.augustus.settings.StringValue;
+import net.augustus.utils.render.BlackWhiteRenderer;
+import net.minecraft.client.gui.ScaledResolution;
+import net.minecraft.client.gui.inventory.GuiContainer;
+import net.minecraft.client.renderer.GlStateManager;
+import net.minecraft.client.renderer.Tessellator;
+import net.minecraft.client.renderer.WorldRenderer;
+import net.minecraft.client.renderer.entity.RenderManager;
+import net.minecraft.client.renderer.shader.ShaderPipeline;
+import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
+import net.minecraft.client.shader.Framebuffer;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.network.play.server.S03PacketTimeUpdate;
+import net.minecraft.util.MathHelper;
+import net.minecraft.util.MovingObjectPosition;
+import net.minecraft.util.ResourceLocation;
+import net.minecraft.util.Vec3;
+import org.lwjgl.opengl.GL11;
 
-public class Ambiance extends Module implements PacketListener, WorldColorListener, WorldTimeListener {
+public class Ambiance extends Module implements PacketListener, WorldColorListener, WorldTimeListener, RenderListener, LoadWorldListener {
    public final DoubleValue time;
    public final DoubleValue timeSpeed;
    public final DoubleValue rain;
@@ -30,9 +56,77 @@ public class Ambiance extends Module implements PacketListener, WorldColorListen
    public final ColorSetting fogColor;
    public final BooleanValue customFogDistance;
    public final DoubleValue fogDistance;
+   public final SettingGroup blackWhiteGroup;
+   public final BooleanValue blackWhite;
+   public final SettingGroup blackWhiteToggles;
+   public final BooleanValue bwWorld;
+   public final BooleanValue bwPlayers;
+   public final BooleanValue bwMob;
+   public final BooleanValue bwMyself;
+   public final BooleanValue bwHands;
+   public final BooleanValue bwHud;
+   public final BooleanValue bwHotbar;
+   public final BooleanValue bwInventory;
+   public final SettingGroup blackWhiteLook;
+   public final DoubleValue bwSaturation;
+   public final DoubleValue bwContrast;
+   public final DoubleValue bwBrightness;
+   public final BooleanValue bwInvert;
+   public final BooleanValue bwAffectFog;
+   public final SettingGroup particleGroup;
+   public final BooleanValue particlesEnabled;
+   public final StringValue particleType;
+   public final DoubleValue particleAmount;
+   public final DoubleValue particleLifetime;
+   public final DoubleValue particleSize;
+   public final DoubleValue particleRadius;
+   public final DoubleValue particleBrightness;
+   public final StringValue particleSpawn;
+   public final DoubleValue particleYMin;
+   public final DoubleValue particleYMax;
+   public final DoubleValue particleRenderDistance;
+   public final DoubleValue particleSpin;
+   public final DoubleValue particleMaxCount;
+   public final BooleanValue particlePreventInsideBlock;
+   public final BooleanValue particleHideBehindWall;
+   public final SettingGroup particlePhysicsGroup;
+   public final StringValue particleDirection;
+   public final DoubleValue particleSpeed;
+   public final DoubleValue particleSpread;
+   public final DoubleValue particleGravity;
+   public final DoubleValue particleDrag;
+   public final DoubleValue particleWind;
+   public final DoubleValue particleBounce;
+   private static final long PARTICLE_VISIBILITY_INTERVAL_MS = 100L;
+   private static final String[] PARTICLE_TYPES = new String[]{"Orbs", "Stars", "Snowflakes", "Hearts", "Dollars", "Sparkles"};
+   private static final ResourceLocation[] PARTICLE_TEXTURES = new ResourceLocation[]{
+      new ResourceLocation("augustus", "particles/orbs.png"),
+      new ResourceLocation("augustus", "particles/stars.png"),
+      new ResourceLocation("augustus", "particles/snowflakes.png"),
+      new ResourceLocation("augustus", "particles/hearts.png"),
+      new ResourceLocation("augustus", "particles/dollars.png"),
+      new ResourceLocation("augustus", "particles/sparkles.png")
+   };
    public long elapsedTimeOffset;
    private float savedRainStrength;
    private float savedThunderStrength;
+   private final List<WorldParticle> particles = new ArrayList<>();
+   private final List<WorldParticle> particlePool = new ArrayList<>();
+   private final int[] blackWhiteStencilRefs = new int[4];
+   private long lastFrameNanos;
+   private double spawnAccumulator;
+   private float cameraRightX;
+   private float cameraRightY;
+   private float cameraRightZ;
+   private float cameraUpX;
+   private float cameraUpY;
+   private float cameraUpZ;
+   private float cameraForwardX;
+   private float cameraForwardY;
+   private float cameraForwardZ;
+   private double cameraX;
+   private double cameraY;
+   private double cameraZ;
 
    public Ambiance() {
        super("Ambiance", "Ambiente", new Color(224, 93, 40), Categorys.RENDER);
@@ -59,6 +153,54 @@ public class Ambiance extends Module implements PacketListener, WorldColorListen
       this.customFogDistance.getClass();
       BooleanValue booleanValue4 = customWorldColor2;
       this.fogDistance = stringValue.visibleWhen(() -> booleanValue4.getValue());
+      this.blackWhiteGroup = new SettingGroup(this, "BlackWhite");
+      this.blackWhite = new BooleanValue(this, "BlackWhite", false, this.blackWhiteGroup);
+      this.blackWhiteToggles = new SettingGroup(this, "Toggles", this.blackWhiteGroup).visibleWhen(() -> this.blackWhite.getValue());
+      this.bwWorld = new BooleanValue(this, "World", true, this.blackWhiteToggles);
+      this.bwPlayers = new BooleanValue(this, "Players", true, this.blackWhiteToggles);
+      this.bwMob = new BooleanValue(this, "Mob", true, this.blackWhiteToggles);
+      this.bwMyself = new BooleanValue(this, "Myself", true, this.blackWhiteToggles);
+      this.bwHands = new BooleanValue(this, "Hands", true, this.blackWhiteToggles);
+      this.bwHud = new BooleanValue(this, "Hud", false, this.blackWhiteToggles);
+      this.bwHotbar = new BooleanValue(this, "Hotbar", false, this.blackWhiteToggles);
+      this.bwInventory = new BooleanValue(this, "Inventory", false, this.blackWhiteToggles);
+      this.blackWhiteLook = new SettingGroup(this, "Look", this.blackWhiteGroup).visibleWhen(() -> this.blackWhite.getValue());
+      this.bwSaturation = new DoubleValue(this, "Saturation", 0.0, 0.0, 1.0, 2, this.blackWhiteLook);
+      this.bwContrast = new DoubleValue(this, "Contrast", 1.0, 0.5, 2.0, 2, this.blackWhiteLook);
+      this.bwBrightness = new DoubleValue(this, "Brightness", 1.0, 0.5, 1.5, 2, this.blackWhiteLook);
+      this.bwInvert = new BooleanValue(this, "Invert", false, this.blackWhiteLook);
+      this.bwAffectFog = new BooleanValue(this, "AffectFog", true, this.blackWhiteLook);
+      this.particleGroup = new SettingGroup(this, "Particles");
+      this.particlesEnabled = new BooleanValue(this, "Particles", false, this.particleGroup);
+      SettingVisibilityCondition particlesVisible = () -> this.particlesEnabled.getValue();
+      this.particleType = (StringValue)new StringValue(
+         this, "Type", "Orbs", new String[]{"Orbs", "Stars", "Snowflakes", "Hearts", "Dollars", "Sparkles"}, this.particleGroup
+      ).withVisibility(particlesVisible);
+      this.particleAmount = (DoubleValue)new DoubleValue(this, "Amount", 8.0, 1.0, 100.0, 1, this.particleGroup).visibleWhen(particlesVisible);
+      this.particleLifetime = (DoubleValue)new DoubleValue(this, "Lifetime", 4.0, 0.5, 20.0, 1, this.particleGroup).visibleWhen(particlesVisible);
+      this.particleSize = (DoubleValue)new DoubleValue(this, "Size", 0.12, 0.02, 0.5, 2, this.particleGroup).visibleWhen(particlesVisible);
+      this.particleRadius = (DoubleValue)new DoubleValue(this, "Radius", 10.0, 1.0, 50.0, 1, this.particleGroup).visibleWhen(particlesVisible);
+      this.particleBrightness = (DoubleValue)new DoubleValue(this, "Brightness", 1.0, 0.2, 1.5, 2, this.particleGroup).visibleWhen(particlesVisible);
+      this.particleSpawn = (StringValue)new StringValue(this, "Spawn", "Around", new String[]{"Around", "Everywhere"}, this.particleGroup).withVisibility(particlesVisible);
+      this.particleYMin = (DoubleValue)new DoubleValue(this, "YMin", -3.0, -32.0, 64.0, 1, this.particleGroup).visibleWhen(particlesVisible);
+      this.particleYMin.withDisplayName("Y-Min");
+      this.particleYMax = (DoubleValue)new DoubleValue(this, "YMax", 10.0, -32.0, 64.0, 1, this.particleGroup).visibleWhen(particlesVisible);
+      this.particleYMax.withDisplayName("Y-Max");
+      this.particleRenderDistance = (DoubleValue)new DoubleValue(this, "RenderDistance", 48.0, 8.0, 160.0, 0, this.particleGroup).visibleWhen(particlesVisible);
+      this.particleSpin = (DoubleValue)new DoubleValue(this, "Spin", 1.0, 0.0, 3.0, 2, this.particleGroup).visibleWhen(particlesVisible);
+      this.particleMaxCount = (DoubleValue)new DoubleValue(this, "MaxParticles", 200.0, 20.0, 600.0, 0, this.particleGroup).visibleWhen(particlesVisible);
+      this.particlePreventInsideBlock = (BooleanValue)new BooleanValue(this, "PreventParticlesInsideBlock", false, this.particleGroup).withVisibility(particlesVisible);
+      this.particleHideBehindWall = (BooleanValue)new BooleanValue(this, "HideBehindWall", false, this.particleGroup).withVisibility(particlesVisible);
+      this.particlePhysicsGroup = new SettingGroup(this, "ParticlePhysics", this.particleGroup).visibleWhen(particlesVisible);
+      this.particleDirection = new StringValue(
+         this, "Direction", "Up", new String[]{"Up", "Down", "Random", "AroundPlayer", "Wind", "Outwards"}, this.particlePhysicsGroup
+      );
+      this.particleSpeed = new DoubleValue(this, "Speed", 0.6, 0.05, 4.0, 2, this.particlePhysicsGroup);
+      this.particleSpread = new DoubleValue(this, "Spread", 0.2, 0.0, 2.0, 2, this.particlePhysicsGroup);
+      this.particleGravity = new DoubleValue(this, "Gravity", 0.15, -1.0, 3.0, 2, this.particlePhysicsGroup);
+      this.particleDrag = new DoubleValue(this, "Drag", 0.4, 0.0, 5.0, 2, this.particlePhysicsGroup);
+      this.particleWind = new DoubleValue(this, "Wind", 0.2, -2.0, 2.0, 2, this.particlePhysicsGroup);
+      this.particleBounce = new DoubleValue(this, "Bounce", 0.0, 0.0, 1.0, 2, this.particlePhysicsGroup);
       this.savedRainStrength = 0.0F;
       this.savedThunderStrength = 0.0F;
    }
@@ -66,6 +208,7 @@ public class Ambiance extends Module implements PacketListener, WorldColorListen
    @Override
    public void onEnable() {
       this.elapsedTimeOffset = 0L;
+      this.resetParticles();
       if (mc.theWorld != null) {
          this.savedRainStrength = mc.theWorld.getRainStrength(1.0F);
          this.savedThunderStrength = mc.theWorld.getThunderStrength(1.0F);
@@ -75,6 +218,7 @@ public class Ambiance extends Module implements PacketListener, WorldColorListen
    @Override
    public void onDisable() {
       this.elapsedTimeOffset = 0L;
+      this.resetParticles();
       if (mc.theWorld != null) {
          mc.theWorld.setRainStrength(this.savedRainStrength);
          mc.theWorld.setThunderStrength(this.savedThunderStrength);
@@ -86,11 +230,270 @@ public class Ambiance extends Module implements PacketListener, WorldColorListen
       this.toggleEventSubscription((byte)26);
       this.toggleEventSubscription((byte)44);
       this.toggleEventSubscription((byte)45);
+      this.toggleEventSubscription((byte)32);
+      this.toggleEventSubscription((byte)17);
+   }
+
+   @Override
+   public void onLoadWorld(EventLoadWorld event) {
+      this.resetParticles();
+   }
+
+   private void resetParticles() {
+      for (WorldParticle particle : this.particles) {
+         if (this.particlePool.size() < 600) {
+            this.particlePool.add(particle);
+         }
+      }
+
+      this.particles.clear();
+      this.spawnAccumulator = 0.0;
+      this.lastFrameNanos = 0L;
+   }
+
+   private boolean needsEntityStencil() {
+      boolean world = this.bwWorld.getValue();
+      boolean players = this.bwPlayers.getValue();
+      boolean mob = this.bwMob.getValue();
+      boolean myself = this.bwMyself.getValue();
+      return (world || players || mob || myself) && !(world && players && mob && myself);
+   }
+
+   private boolean needsHandStencil() {
+      return this.bwHands.getValue() && !this.bwHud.getValue();
+   }
+
+   public boolean hasActiveBlackWhite() {
+      return this.isToggled() && this.blackWhite.getValue();
+   }
+
+   public boolean needsBlackWhiteStencil() {
+      if (!this.hasActiveBlackWhite()) {
+         return false;
+      }
+
+      if (ShaderPipeline.shaderPackLoaded && ShaderPipeline.isShadowPass) {
+         return false;
+      }
+
+      return this.needsEntityStencil() || this.needsHandStencil();
+   }
+
+   public void prepareBlackWhiteStencil() {
+      if (!this.needsBlackWhiteStencil()) {
+         return;
+      }
+
+      Framebuffer framebuffer = mc.getFramebuffer();
+      if (framebuffer == null) {
+         return;
+      }
+
+      framebuffer.bindFramebuffer(false);
+      StencilUtil.checkSetupFBO(framebuffer);
+      GL11.glStencilMask(255);
+      GL11.glDisable(GL11.GL_STENCIL_TEST);
+      boolean scissorEnabled = GL11.glIsEnabled(GL11.GL_SCISSOR_TEST);
+      if (scissorEnabled) {
+         GL11.glDisable(GL11.GL_SCISSOR_TEST);
+      }
+
+      GL11.glClear(GL11.GL_STENCIL_BUFFER_BIT);
+      if (scissorEnabled) {
+         GL11.glEnable(GL11.GL_SCISSOR_TEST);
+      }
+   }
+
+   public boolean beginBlackWhiteEntityMask(EntityLivingBase entity) {
+      if (entity == null || !this.hasActiveBlackWhite() || !this.needsEntityStencil()) {
+         return false;
+      }
+
+      if (ShaderPipeline.shaderPackLoaded && ShaderPipeline.isShadowPass) {
+         return false;
+      }
+
+      int mask;
+      if (entity == mc.thePlayer) {
+         mask = BlackWhiteRenderer.STENCIL_SELF;
+      } else if (entity instanceof EntityPlayer) {
+         mask = BlackWhiteRenderer.STENCIL_PLAYERS;
+      } else {
+         mask = BlackWhiteRenderer.STENCIL_MOB;
+      }
+
+      BlackWhiteRenderer.beginStencilMask(mask);
+      return true;
+   }
+
+   public void endBlackWhiteEntityMask() {
+      BlackWhiteRenderer.endStencilMask();
+   }
+
+   public boolean beginBlackWhiteHandMask() {
+      if (!this.hasActiveBlackWhite() || !this.needsHandStencil()) {
+         return false;
+      }
+
+      if (ShaderPipeline.shaderPackLoaded && ShaderPipeline.isShadowPass) {
+         return false;
+      }
+
+      BlackWhiteRenderer.beginStencilMask(BlackWhiteRenderer.STENCIL_HAND);
+      return true;
+   }
+
+   public void endBlackWhiteHandMask() {
+      BlackWhiteRenderer.endStencilMask();
+   }
+
+   private void applyWorldBlackWhite() {
+      boolean world = this.bwWorld.getValue();
+      boolean players = this.bwPlayers.getValue();
+      boolean mob = this.bwMob.getValue();
+      boolean myself = this.bwMyself.getValue();
+      if (!world && !players && !mob && !myself) {
+         return;
+      }
+
+      float saturation = (float)this.bwSaturation.getValue();
+      float contrast = (float)this.bwContrast.getValue();
+      float brightness = (float)this.bwBrightness.getValue();
+      boolean invert = this.bwInvert.getValue();
+      if (world && players && mob && myself) {
+         BlackWhiteRenderer.apply(saturation, contrast, brightness, invert);
+         return;
+      }
+
+      int refCount = 0;
+      if (world) {
+         this.blackWhiteStencilRefs[refCount++] = 0;
+      }
+
+      if (players) {
+         this.blackWhiteStencilRefs[refCount++] = BlackWhiteRenderer.STENCIL_PLAYERS;
+      }
+
+      if (mob) {
+         this.blackWhiteStencilRefs[refCount++] = BlackWhiteRenderer.STENCIL_MOB;
+      }
+
+      if (myself) {
+         this.blackWhiteStencilRefs[refCount++] = BlackWhiteRenderer.STENCIL_SELF;
+      }
+
+      BlackWhiteRenderer.applyWithStencils(saturation, contrast, brightness, invert, this.blackWhiteStencilRefs, refCount, 255);
+   }
+
+   private void applyBlackWhiteLook() {
+      BlackWhiteRenderer.apply(
+         (float)this.bwSaturation.getValue(),
+         (float)this.bwContrast.getValue(),
+         (float)this.bwBrightness.getValue(),
+         this.bwInvert.getValue()
+      );
+   }
+
+   @Override
+   public void onRender(float partialTicks) {
+      if (mc.thePlayer == null || mc.theWorld == null) {
+         this.resetParticles();
+         return;
+      }
+
+      if (this.blackWhite.getValue()) {
+         this.applyWorldBlackWhite();
+      }
+
+      this.updateParticles(partialTicks);
+      this.renderParticles();
+   }
+
+   @Override
+   public void onRender2(float partialTicks, ScaledResolution sr) {
+      if (!this.blackWhite.getValue() || mc.thePlayer == null || mc.theWorld == null) {
+         return;
+      }
+
+      if (this.isToggled() && this.needsHandStencil()) {
+         BlackWhiteRenderer.applyWithStencil(
+            (float)this.bwSaturation.getValue(),
+            (float)this.bwContrast.getValue(),
+            (float)this.bwBrightness.getValue(),
+            this.bwInvert.getValue(),
+            BlackWhiteRenderer.STENCIL_HAND,
+            255
+         );
+      }
+   }
+
+   @Override
+   public void onRender(float partialTicks, ScaledResolution sr) {
+      if (!this.blackWhite.getValue() || mc.thePlayer == null || mc.theWorld == null || sr == null) {
+         return;
+      }
+
+      if (this.bwHud.getValue()) {
+         this.applyBlackWhiteLook();
+         return;
+      }
+
+      if (this.bwHotbar.getValue()) {
+         int scale = Math.max(1, mc.displayWidth / Math.max(1, sr.getScaledWidth()));
+         int width = 182 * scale;
+         int height = 22 * scale;
+         int x = (mc.displayWidth - width) / 2;
+         BlackWhiteRenderer.applyRegion(
+            (float)this.bwSaturation.getValue(),
+            (float)this.bwContrast.getValue(),
+            (float)this.bwBrightness.getValue(),
+            this.bwInvert.getValue(),
+            x,
+            0,
+            width,
+            height
+         );
+      }
+   }
+
+   public void onScreenRendered() {
+      if (this.blackWhite.getValue() && mc.currentScreen instanceof GuiContainer && this.bwInventory.getValue()) {
+         this.applyBlackWhiteLook();
+      }
+   }
+
+   private void desaturateWorldColor(EventWorldColor event) {
+      float red = event.getRed();
+      float green = event.getGreen();
+      float blue = event.getBlue();
+      float luminance = 0.299F * red + 0.587F * green + 0.114F * blue;
+      if (this.bwInvert.getValue()) {
+         luminance = 1.0F - luminance;
+      }
+
+      float factor = (float)this.bwSaturation.getValue();
+      red = red * factor + luminance * (1.0F - factor);
+      green = green * factor + luminance * (1.0F - factor);
+      blue = blue * factor + luminance * (1.0F - factor);
+      float contrast = (float)this.bwContrast.getValue();
+      float brightness = (float)this.bwBrightness.getValue();
+      red = clamp(((red - 0.5F) * contrast + 0.5F) * brightness);
+      green = clamp(((green - 0.5F) * contrast + 0.5F) * brightness);
+      blue = clamp(((blue - 0.5F) * contrast + 0.5F) * brightness);
+      event.setRed(red * 255.0F);
+      event.setGreen(green * 255.0F);
+      event.setBlue(blue * 255.0F);
+   }
+
+   private static float clamp(float value) {
+      return Math.max(0.0F, Math.min(1.0F, value));
    }
 
    @Override
    public void onWorldColor(EventWorldColor event) {
-      if (this.customWorldColor.getValue()) {
+      if (this.blackWhite.getValue() && this.bwWorld.getValue()) {
+         this.desaturateWorldColor(event);
+      } else if (this.customWorldColor.getValue()) {
          this.worldColor.getColorInt((byte)0);
          event.setRed((float)this.worldColor.getRed());
          event.setGreen((float)this.worldColor.getGreen());
@@ -100,7 +503,9 @@ public class Ambiance extends Module implements PacketListener, WorldColorListen
 
    @Override
    public void onWorldColor2(EventWorldColor event) {
-      if (this.customFogColor.getValue()) {
+      if (this.blackWhite.getValue() && this.bwWorld.getValue() && this.bwAffectFog.getValue()) {
+         this.desaturateWorldColor(event);
+      } else if (this.customFogColor.getValue()) {
          this.fogColor.getColorInt((byte)0);
          event.setRed((float)this.fogColor.getRed());
          event.setGreen((float)this.fogColor.getGreen());
@@ -130,4 +535,395 @@ public class Ambiance extends Module implements PacketListener, WorldColorListen
       }
    }
 
+   private void updateParticles(float partialTicks) {
+      if (!this.particlesEnabled.getValue()) {
+         if (!this.particles.isEmpty()) {
+            this.resetParticles();
+         }
+
+         this.lastFrameNanos = 0L;
+         return;
+      }
+
+      long now = System.nanoTime();
+      double dt;
+      if (this.lastFrameNanos == 0L) {
+         dt = 0.016;
+      } else {
+         dt = (double)(now - this.lastFrameNanos) / 1.0E9;
+      }
+
+      this.lastFrameNanos = now;
+      if (dt <= 0.0) {
+         return;
+      }
+
+      if (dt > 0.1) {
+         dt = 0.1;
+      }
+
+      int maxParticles = (int)MathHelper.clamp_double(this.particleMaxCount.getValue(), 10.0, 600.0);
+      this.spawnAccumulator += this.particleAmount.getValue() * dt;
+      int guard = 0;
+      while (this.spawnAccumulator >= 1.0 && guard < 100) {
+         this.spawnAccumulator -= 1.0;
+         if (this.particles.size() < maxParticles) {
+            this.spawnParticle();
+         }
+
+         guard++;
+      }
+
+      if (this.spawnAccumulator > 2.0) {
+         this.spawnAccumulator = 2.0;
+      }
+
+      double gravityValue = this.particleGravity.getValue();
+      double dragValue = this.particleDrag.getValue();
+      double windValue = this.particleWind.getValue();
+      double bounceValue = this.particleBounce.getValue();
+      double dragFactor = Math.exp(-dragValue * dt);
+      for (int i = this.particles.size() - 1; i >= 0; i--) {
+         WorldParticle particle = this.particles.get(i);
+         particle.age += dt;
+         if (particle.age >= particle.life) {
+            this.releaseParticle(i);
+            continue;
+         }
+
+         particle.vx = particle.vx * dragFactor + windValue * dt;
+         particle.vy = particle.vy * dragFactor - gravityValue * dt;
+         particle.vz *= dragFactor;
+         particle.x += particle.vx * dt;
+         particle.y += particle.vy * dt;
+         particle.z += particle.vz * dt;
+         if ((gravityValue != 0.0 || bounceValue > 0.0) && isInsideSolidBlock(particle.x, particle.y, particle.z)) {
+            if (bounceValue > 0.0 && particle.vy < 0.0) {
+               particle.y += 0.05;
+               particle.vy = -particle.vy * bounceValue;
+               particle.vx *= 0.7;
+               particle.vz *= 0.7;
+            } else {
+               particle.vy = 0.0;
+               particle.vx *= 0.6;
+               particle.vz *= 0.6;
+            }
+         }
+      }
+   }
+
+   private static boolean isInsideSolidBlock(double x, double y, double z) {
+      if (mc.theWorld == null) {
+         return false;
+      }
+
+      int blockY = (int)Math.floor(y);
+      if (blockY < 0 || blockY > 255) {
+         return false;
+      }
+
+      return mc.theWorld.getBlockState2((int)Math.floor(x), blockY, (int)Math.floor(z)).getBlock().getMaterial().isSolid();
+   }
+
+   private static boolean isHiddenBehindWall(double eyeX, double eyeY, double eyeZ, double x, double y, double z) {
+      if (mc.theWorld == null) {
+         return false;
+      }
+
+      MovingObjectPosition hit = mc.theWorld.rayTraceBlocks(eyeX, eyeY, eyeZ, x, y, z, false, true, false);
+      if (hit == null || hit.hitVec == null) {
+         return false;
+      }
+
+      double hitDx = hit.hitVec.xCoord - eyeX;
+      double hitDy = hit.hitVec.yCoord - eyeY;
+      double hitDz = hit.hitVec.zCoord - eyeZ;
+      double targetDx = x - eyeX;
+      double targetDy = y - eyeY;
+      double targetDz = z - eyeZ;
+      return hitDx * hitDx + hitDy * hitDy + hitDz * hitDz < targetDx * targetDx + targetDy * targetDy + targetDz * targetDz - 0.01;
+   }
+
+   private WorldParticle acquireParticle() {
+      int poolSize = this.particlePool.size();
+      return poolSize > 0 ? this.particlePool.remove(poolSize - 1) : new WorldParticle();
+   }
+
+   private void releaseParticle(int index) {
+      int last = this.particles.size() - 1;
+      WorldParticle removed = index == last ? this.particles.remove(last) : this.particles.set(index, this.particles.remove(last));
+      if (this.particlePool.size() < 600) {
+         this.particlePool.add(removed);
+      }
+   }
+
+   private void spawnParticle() {
+      ThreadLocalRandom random = ThreadLocalRandom.current();
+      double radius = this.particleRadius.getValue();
+      double x = 0.0;
+      double y = 0.0;
+      double z = 0.0;
+      double playerX = mc.thePlayer.posX;
+      double playerY = mc.thePlayer.posY;
+      double playerZ = mc.thePlayer.posZ;
+      double headY = playerY + (double)mc.thePlayer.height;
+      boolean everywhere = "Everywhere".equals(this.particleSpawn.getSelectedValue());
+      boolean preventInside = this.particlePreventInsideBlock.getValue();
+      double minY = Math.min(this.particleYMin.getValue(), this.particleYMax.getValue());
+      double maxY = Math.max(this.particleYMin.getValue(), this.particleYMax.getValue());
+      int attempts = preventInside ? 8 : 1;
+
+      for (int attempt = 0; attempt < attempts; attempt++) {
+         if (everywhere) {
+            double distance = radius * Math.cbrt(random.nextDouble());
+            double cosTheta = random.nextDouble() * 2.0 - 1.0;
+            double sinTheta = Math.sqrt(Math.max(0.0, 1.0 - cosTheta * cosTheta));
+            double phi = random.nextDouble() * Math.PI * 2.0;
+            x = playerX + distance * sinTheta * Math.cos(phi);
+            y = headY + distance * cosTheta;
+            z = playerZ + distance * sinTheta * Math.sin(phi);
+         } else {
+            double angle = random.nextDouble() * Math.PI * 2.0;
+            double distance = Math.sqrt(random.nextDouble()) * radius;
+            x = playerX + Math.cos(angle) * distance;
+            y = headY + minY + random.nextDouble() * (maxY - minY);
+            z = playerZ + Math.sin(angle) * distance;
+         }
+
+         if (!preventInside || !isInsideSolidBlock(x, y, z)) {
+            break;
+         }
+
+         if (attempt == attempts - 1) {
+            return;
+         }
+      }
+
+      double particleSpeed = this.particleSpeed.getValue();
+      double spreadValue = this.particleSpread.getValue();
+      double vx;
+      double vy;
+      double vz;
+      switch (this.particleDirection.getSelectedValue()) {
+         case "Down":
+            vx = 0.0;
+            vy = -particleSpeed;
+            vz = 0.0;
+            break;
+         case "Random":
+            vx = (random.nextDouble() * 2.0 - 1.0) * particleSpeed;
+            vy = (random.nextDouble() * 2.0 - 1.0) * particleSpeed;
+            vz = (random.nextDouble() * 2.0 - 1.0) * particleSpeed;
+            break;
+         case "AroundPlayer": {
+            double dx = x - playerX;
+            double dz = z - playerZ;
+            double length = Math.max(0.001, Math.sqrt(dx * dx + dz * dz));
+            vx = -dz / length * particleSpeed;
+            vy = 0.2 * particleSpeed;
+            vz = dx / length * particleSpeed;
+            break;
+         }
+         case "Wind":
+            vx = particleSpeed * 0.85;
+            vy = 0.15 * particleSpeed;
+            vz = particleSpeed * 0.35;
+            break;
+         case "Outwards": {
+            double dx = x - playerX;
+            double dy = y - playerY;
+            double dz = z - playerZ;
+            double length = Math.max(0.001, Math.sqrt(dx * dx + dy * dy + dz * dz));
+            vx = dx / length * particleSpeed;
+            vy = dy / length * particleSpeed + 0.2 * particleSpeed;
+            vz = dz / length * particleSpeed;
+            break;
+         }
+         default:
+            vx = 0.0;
+            vy = particleSpeed;
+            vz = 0.0;
+      }
+
+      vx += (random.nextDouble() * 2.0 - 1.0) * spreadValue * 0.3;
+      vy += (random.nextDouble() * 2.0 - 1.0) * spreadValue * 0.3;
+      vz += (random.nextDouble() * 2.0 - 1.0) * spreadValue * 0.3;
+      double life = this.particleLifetime.getValue() * (0.7 + random.nextDouble() * 0.6);
+      double size = this.particleSize.getValue() * (0.7 + random.nextDouble() * 0.7);
+      WorldParticle particle = this.acquireParticle();
+      particle.x = x;
+      particle.y = y;
+      particle.z = z;
+      particle.vx = vx;
+      particle.vy = vy;
+      particle.vz = vz;
+      particle.age = 0.0;
+      particle.life = life;
+      particle.size = size;
+      particle.seed = (float)(random.nextDouble() * Math.PI * 2.0);
+      particle.rotation = (float)(random.nextDouble() * Math.PI * 2.0);
+      particle.spin = (float)((random.nextDouble() * 2.0 - 1.0) * 0.9);
+      particle.hiddenBehindWall = false;
+      particle.nextVisibilityCheckMs = 0L;
+      particle.insideBlock = false;
+      particle.nextBlockCheckMs = 0L;
+      this.particles.add(particle);
+   }
+
+   private void renderParticles() {
+      if (this.particles.isEmpty()) {
+         return;
+      }
+
+      Entity view = mc.getRenderViewEntity();
+      if (view == null) {
+         return;
+      }
+
+      RenderManager renderManager = mc.getRenderManager();
+      this.cameraX = renderManager.getRenderPosX();
+      this.cameraY = renderManager.getRenderPosY();
+      this.cameraZ = renderManager.getRenderPosZ();
+      float yaw = (float)((double)view.rotationYaw * Math.PI / 180.0);
+      float pitch = (float)((double)view.rotationPitch * Math.PI / 180.0);
+      float sinYaw = (float)Math.sin(yaw);
+      float cosYaw = (float)Math.cos(yaw);
+      float sinPitch = (float)Math.sin(pitch);
+      float cosPitch = (float)Math.cos(pitch);
+      this.cameraRightX = -cosYaw;
+      this.cameraRightY = 0.0F;
+      this.cameraRightZ = -sinYaw;
+      this.cameraUpX = -sinYaw * sinPitch;
+      this.cameraUpY = cosPitch;
+      this.cameraUpZ = cosYaw * sinPitch;
+      this.cameraForwardX = -sinYaw * cosPitch;
+      this.cameraForwardY = -sinPitch;
+      this.cameraForwardZ = cosYaw * cosPitch;
+      int typeIndex = this.getParticleTypeIndex(this.particleType.getSelectedValue());
+      ResourceLocation texture = PARTICLE_TEXTURES[typeIndex];
+      float baseBrightness = (float)Math.max(0.0F, Math.min(1.5F, this.particleBrightness.getValue()));
+      double renderDistance = this.particleRenderDistance.getValue();
+      double maxDistanceSq = renderDistance * renderDistance;
+      boolean preventInside = this.particlePreventInsideBlock.getValue();
+      boolean hideBehindWall = this.particleHideBehindWall.getValue();
+      double eyeX = 0.0;
+      double eyeY = 0.0;
+      double eyeZ = 0.0;
+      if (hideBehindWall) {
+         Vec3 eye = view.getPositionEyes(mc.getTimer().renderPartialTicks);
+         eyeX = eye.xCoord;
+         eyeY = eye.yCoord;
+         eyeZ = eye.zCoord;
+      }
+
+      float spinMultiplier = (float)Math.max(0.0, Math.min(3.0, this.particleSpin.getValue()));
+      long nowMs = System.currentTimeMillis();
+      int previousTexture = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+      RenderUtil.begin3DRender();
+      GlStateManager.enableTexture2D();
+      if (ShaderPipeline.shaderPackLoaded) {
+         ShaderPipeline.enableTexture2D();
+      }
+
+      mc.getTextureManager().bindTexture(texture);
+      Tessellator tessellator = Tessellator.getInstance();
+      WorldRenderer worldRenderer = tessellator.getWorldRenderer();
+      worldRenderer.begin(7, DefaultVertexFormats.POSITION_TEX_COLOR);
+
+      for (WorldParticle particle : this.particles) {
+         double px = particle.x - this.cameraX;
+         double py = particle.y - this.cameraY;
+         double pz = particle.z - this.cameraZ;
+         double distSq = px * px + py * py + pz * pz;
+         if (distSq > maxDistanceSq) {
+            continue;
+         }
+
+         double radius = particle.size * 1.5;
+         double along = px * this.cameraForwardX + py * this.cameraForwardY + pz * this.cameraForwardZ;
+         if (along < -radius) {
+            continue;
+         }
+
+         if (preventInside) {
+            if (nowMs >= particle.nextBlockCheckMs) {
+               particle.insideBlock = isInsideSolidBlock(particle.x, particle.y, particle.z);
+               particle.nextBlockCheckMs = nowMs + PARTICLE_VISIBILITY_INTERVAL_MS;
+            }
+
+            if (particle.insideBlock) {
+               continue;
+            }
+         }
+
+         if (hideBehindWall) {
+            if (nowMs >= particle.nextVisibilityCheckMs) {
+               particle.hiddenBehindWall = isHiddenBehindWall(eyeX, eyeY, eyeZ, particle.x, particle.y, particle.z);
+               particle.nextVisibilityCheckMs = nowMs + PARTICLE_VISIBILITY_INTERVAL_MS;
+            }
+
+            if (particle.hiddenBehindWall) {
+               continue;
+            }
+         }
+
+         float progress = (float)(particle.age / particle.life);
+         float fade = (float)Math.min(1.0, Math.min(particle.age * 5.0, (particle.life - particle.age) * 5.0));
+         float alpha = Math.max(0.0F, Math.min(1.0F, fade * (1.0F - progress * 0.5F)));
+         float tone = (0.65F + 0.35F * (float)Math.sin(particle.age * 6.0 + particle.seed)) * baseBrightness;
+         tone = Math.max(0.0F, Math.min(1.0F, tone));
+         int c = Math.max(0, Math.min(255, (int)(tone * 255.0F)));
+         int a = Math.max(0, Math.min(255, (int)(alpha * 255.0F)));
+         float pulse = 0.92F + 0.08F * (float)Math.sin(particle.age * 3.0 + particle.seed);
+         float halfSize = (float)particle.size * 1.5F * pulse;
+         float rotation = particle.rotation + particle.spin * spinMultiplier * (float)particle.age;
+         float cos = (float)Math.cos(rotation);
+         float sin = (float)Math.sin(rotation);
+         float rx = (this.cameraRightX * cos + this.cameraUpX * sin) * halfSize;
+         float ry = (this.cameraRightY * cos + this.cameraUpY * sin) * halfSize;
+         float rz = (this.cameraRightZ * cos + this.cameraUpZ * sin) * halfSize;
+         float ux = (this.cameraUpX * cos - this.cameraRightX * sin) * halfSize;
+         float uy = (this.cameraUpY * cos - this.cameraRightY * sin) * halfSize;
+         float uz = (this.cameraUpZ * cos - this.cameraRightZ * sin) * halfSize;
+         worldRenderer.pos(px - rx - ux, py - ry - uy, pz - rz - uz).tex(0.0, 1.0).color(c, c, c, a).endVertex();
+         worldRenderer.pos(px + rx - ux, py + ry - uy, pz + rz - uz).tex(1.0, 1.0).color(c, c, c, a).endVertex();
+         worldRenderer.pos(px + rx + ux, py + ry + uy, pz + rz + uz).tex(1.0, 0.0).color(c, c, c, a).endVertex();
+         worldRenderer.pos(px - rx + ux, py - ry + uy, pz - rz + uz).tex(0.0, 0.0).color(c, c, c, a).endVertex();
+      }
+
+      tessellator.draw();
+      GlStateManager.bindTexture(previousTexture);
+
+      GlStateManager.resetColor();
+      RenderUtil.end3DRender();
+   }
+
+   private int getParticleTypeIndex(String type) {
+      for (int i = 0; i < PARTICLE_TYPES.length; i++) {
+         if (PARTICLE_TYPES[i].equals(type)) {
+            return i;
+         }
+      }
+
+      return 0;
+   }
+
+   private static final class WorldParticle {
+      private double x;
+      private double y;
+      private double z;
+      private double vx;
+      private double vy;
+      private double vz;
+      private double age;
+      private double life;
+      private double size;
+      private float seed;
+      private float rotation;
+      private float spin;
+      private boolean hiddenBehindWall;
+      private long nextVisibilityCheckMs;
+      private boolean insideBlock;
+      private long nextBlockCheckMs;
+   }
 }

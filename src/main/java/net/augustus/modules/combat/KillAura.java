@@ -83,6 +83,8 @@ import net.augustus.modules.modes.killaura.unoise3.UNoise3SettingContext;
 import net.augustus.utils.TickCounter;
 import net.augustus.utils.BoundedHistoryList;
 import net.augustus.utils.render.BlurShadowManager;
+import net.augustus.utils.render.CircleRenderer;
+import net.augustus.utils.render.ColorUtil;
 import net.augustus.modules.combat.helper.ClickSpeedMonitor;
 import net.augustus.Augustus;
 import net.augustus.utils.player.PlayerUtil;
@@ -327,6 +329,14 @@ public class KillAura
    public final DoubleValue dotSize;
    public final ColorSetting dotColor;
    public final BlurShadowSettings dotShadowSettings;
+   public final BooleanValue targetRadius;
+   public final BooleanValue radiusMine;
+   public final DoubleValue targetRadiusSize;
+   public final DoubleValue targetRadiusThickness;
+   public final DoubleValue targetRadiusSegments;
+   public final BooleanValue targetRadiusFill;
+   public final ColorSetting targetRadiusColor;
+   public final ColorSetting targetRadiusInsideColor;
    private final TimeHelper targetSwitchTimer;
    private final TimeHelper lastAttackTimer;
    private final TimeHelper clickCycleTimer;
@@ -813,6 +823,26 @@ public class KillAura
       BooleanValue dot4 = this.dot;
       this.dot.getClass();
       this.dotShadowSettings = (BlurShadowSettings)((BlurShadowSettings)blurShadowSettings.withVisibility(() -> dot4.getValue())).disableBlurByDefault().withCustomShadowColor(Color.black).markAllVisualOnly();
+      this.targetRadius = (BooleanValue)(new BooleanValue(this, "Radius", false, this.visuals)).markVisualOnly();
+      this.radiusMine = (BooleanValue)(new BooleanValue(this, "RadiusMine", false, this.visuals)).markVisualOnly();
+      this.targetRadiusSize = (DoubleValue)(new DoubleValue(this, "RadiusSize", 3.0, 0.5, 8.0, 2, this.visuals)
+            .visibleWhen(() -> this.targetRadius.getValue() || this.radiusMine.getValue()))
+         .markVisualOnly();
+      this.targetRadiusThickness = (DoubleValue)(new DoubleValue(this, "RadiusThickness", 2.0, 1.0, 6.0, 1, this.visuals)
+            .visibleWhen(() -> this.targetRadius.getValue() || this.radiusMine.getValue()))
+         .markVisualOnly();
+      this.targetRadiusSegments = (DoubleValue)(new DoubleValue(this, "RadiusSegments", 48.0, 8.0, 128.0, 0, this.visuals)
+            .visibleWhen(() -> this.targetRadius.getValue() || this.radiusMine.getValue()))
+         .markVisualOnly();
+      this.targetRadiusFill = (BooleanValue)(new BooleanValue(this, "RadiusFill", false, this.visuals)
+            .withVisibility(() -> this.targetRadius.getValue() || this.radiusMine.getValue()))
+         .markVisualOnly();
+      this.targetRadiusColor = (ColorSetting)(new ColorSetting(this, "RadiusColor", new Color(41, 146, 222, 170), this.visuals)
+            .withVisibility(() -> this.targetRadius.getValue() || this.radiusMine.getValue()))
+         .markVisualOnly();
+      this.targetRadiusInsideColor = (ColorSetting)(new ColorSetting(this, "RadiusInsideColor", new Color(255, 60, 60, 220), this.visuals)
+            .withVisibility(() -> this.targetRadius.getValue() || this.radiusMine.getValue()))
+         .markVisualOnly();
       this.targetSwitchTimer = new TimeHelper();
       this.lastAttackTimer = new TimeHelper();
       this.clickCycleTimer = new TimeHelper();
@@ -1538,6 +1568,7 @@ public class KillAura
       if (this.hasRotationControl()
          && !BlockUtil.isScaffoldActiveAndValid()
          && (!ClientManagers.moduleManager.targetStrafe.isToggled() || ClientManagers.moduleManager.targetStrafe.target == null)
+         && !(ClientManagers.moduleManager.moveHelper.isToggled() && ClientManagers.moduleManager.moveHelper.isRangeControlActive())
          && !this.moveFix.getValue()) {
          event.setYaw(Augustus.getInstance().getYawPitchHelper().realYaw);
       }
@@ -1548,6 +1579,7 @@ public class KillAura
       if (this.hasRotationControl()
          && !BlockUtil.isScaffoldActiveAndValid()
          && (!ClientManagers.moduleManager.targetStrafe.isToggled() || ClientManagers.moduleManager.targetStrafe.target == null)
+         && !(ClientManagers.moduleManager.moveHelper.isToggled() && ClientManagers.moduleManager.moveHelper.isRangeControlActive())
          && !this.jumpFix.getValue()) {
          event.setYaw(Augustus.getInstance().getYawPitchHelper().realYaw);
       }
@@ -1558,6 +1590,7 @@ public class KillAura
       if (this.hasRotationControl()
          && !BlockUtil.isScaffoldActiveAndValid()
          && (!ClientManagers.moduleManager.targetStrafe.isToggled() || ClientManagers.moduleManager.targetStrafe.target == null)
+         && !(ClientManagers.moduleManager.moveHelper.isToggled() && ClientManagers.moduleManager.moveHelper.isRangeControlActive())
          && this.moveFix.getValue()
          && !this.silentMoveFix.getSelectedValue().equals("None")) {
          if (this.silentMoveFix.getSelectedValue().equals("Advanced")) {
@@ -1685,6 +1718,11 @@ public class KillAura
       }
    }
 
+   private void drawRadiusCircle(double x, double y, double z, double radius, int segments, float thickness, boolean fill, boolean inside) {
+      int color = (inside ? this.targetRadiusInsideColor : this.targetRadiusColor).getColorInt((byte)0);
+      CircleRenderer.drawCircle(x, y, z, radius, segments, thickness, color, fill, ColorUtil.scaleAlpha(color, 0.3F));
+   }
+
    @Override
    public void onRender(float f) {
       if (ClientManagers.moduleManager.line.isToggled() && ClientManagers.moduleManager.line.activateAuraLine.getValue() && !ClientManagers.moduleManager.line.displayLegitimateRotations.getValue()) {
@@ -1699,6 +1737,40 @@ public class KillAura
 
          BlurShadowManager.enableOneShotPass(this.dotShadowSettings.isBlurActive(), this.dotShadowSettings.isShadowActive());
          BlurShadowManager.submitRenderTask(false, shaderRenderPass2 -> this.renderTargetDotPass(f, shaderRenderPass2));
+      }
+
+      if (this.targetRadius.getValue() && this.target != null || this.radiusMine.getValue()) {
+         RenderUtil.begin3DRender();
+         double radiusSize = this.targetRadiusSize.getValue();
+         int radiusSegments = (int)Math.round(this.targetRadiusSegments.getValue());
+         float radiusThickness = (float)this.targetRadiusThickness.getValue();
+         boolean radiusFill = this.targetRadiusFill.getValue();
+         if (this.targetRadius.getValue() && this.target != null) {
+            double targetX = this.target.lastTickPosX + (this.target.posX - this.target.lastTickPosX) * (double)f - mc.getRenderManager().getRenderPosX();
+            double targetY = this.target.lastTickPosY + (this.target.posY - this.target.lastTickPosY) * (double)f - mc.getRenderManager().getRenderPosY();
+            double targetZ = this.target.lastTickPosZ + (this.target.posZ - this.target.lastTickPosZ) * (double)f - mc.getRenderManager().getRenderPosZ();
+            double dx = mc.thePlayer.posX - this.target.posX;
+            double dz = mc.thePlayer.posZ - this.target.posZ;
+            boolean inside = dx * dx + dz * dz <= radiusSize * radiusSize;
+            this.drawRadiusCircle(targetX, targetY + 0.05, targetZ, radiusSize, radiusSegments, radiusThickness, radiusFill, inside);
+         }
+
+         if (this.radiusMine.getValue()) {
+            double playerX = mc.thePlayer.lastTickPosX + (mc.thePlayer.posX - mc.thePlayer.lastTickPosX) * (double)f - mc.getRenderManager().getRenderPosX();
+            double playerY = mc.thePlayer.lastTickPosY + (mc.thePlayer.posY - mc.thePlayer.lastTickPosY) * (double)f - mc.getRenderManager().getRenderPosY();
+            double playerZ = mc.thePlayer.lastTickPosZ + (mc.thePlayer.posZ - mc.thePlayer.lastTickPosZ) * (double)f - mc.getRenderManager().getRenderPosZ();
+            boolean inside = false;
+            if (this.target != null) {
+               double dx = mc.thePlayer.posX - this.target.posX;
+               double dz = mc.thePlayer.posZ - this.target.posZ;
+               inside = dx * dx + dz * dz <= radiusSize * radiusSize;
+            }
+
+            this.drawRadiusCircle(playerX, playerY + 0.05, playerZ, radiusSize, radiusSegments, radiusThickness, radiusFill, inside);
+         }
+
+         GL11.glLineWidth(1.0F);
+         RenderUtil.end3DRender();
       }
 
       if (RotationUtil.debugAimPoint1 != null) {
@@ -1973,7 +2045,10 @@ public class KillAura
                      break;
                   case "Bug":
                      if (mc.objectMouseOver != null && mc.objectMouseOver.typeOfHit == MovingObjectPosition.MovingObjectType.ENTITY) {
-                        if (this.target.hurtTime <= 1 && !this.itemUseCleared && this.ticksSinceBugBlockSwitch > 1) {
+                        if (this.target.hurtTime <= 1
+                           && !this.itemUseCleared
+                           && this.ticksSinceBugBlockSwitch > 1
+                           && !ClientManagers.moduleManager.moveHelper.shouldBlockHitSelect(this.target)) {
                            mc.clickMouse();
                            if (this.interactAutoBlock.getValue()) {
                               mc.rightClickMouse();
@@ -2083,6 +2158,10 @@ public class KillAura
    }
 
    private int computeClickCount(boolean flag) {
+      if (ClientManagers.moduleManager.moveHelper.shouldBlockHitSelect(this.target)) {
+         return 0;
+      }
+
       int n = 0;
       if (flag) {
          n = this.sampleClickPattern();
@@ -2355,7 +2434,7 @@ public class KillAura
    }
 
    private void performAttacks(int n, EventClick event) {
-      if (TimerRangeV3.isWorking()) {
+      if (TimerRangeV3.isWorking() || ClientManagers.moduleManager.moveHelper.shouldBlockHitSelect(this.target)) {
          return;
       }
 
@@ -2433,6 +2512,10 @@ public class KillAura
    }
 
    public void dispatchAttackClick(EventClick event, boolean flag) {
+      if (ClientManagers.moduleManager.moveHelper.shouldBlockHitSelect(this.target)) {
+         return;
+      }
+
       if (!flag) {
          this.lastAttackTimer.reset();
       }

@@ -4,6 +4,13 @@ import java.awt.Color;
 import java.util.concurrent.atomic.AtomicBoolean;
 import net.augustus.modules.Categorys;
 import net.augustus.modules.Module;
+import net.augustus.events.listeners.RenderListener;
+import net.augustus.events.listeners.TickListener;
+import net.augustus.settings.ShowSettings;
+import net.augustus.settings.SettingGroup;
+import net.augustus.events.EventSlowDown;
+import net.augustus.events.listeners.SlowDownListener;
+import net.minecraft.client.gui.ScaledResolution;
 import net.augustus.events.listeners.ClickListener;
 import net.augustus.settings.RandomizedRangeSettings;
 import net.augustus.ClientManagers;
@@ -31,7 +38,7 @@ import net.minecraft.network.Packet;
 import net.minecraft.network.play.client.C03PacketPlayer;
 import net.minecraft.util.MovingObjectPosition;
 
-public class AutoBlock extends Module implements ClickListener, PacketDelayListener, AttackEntityListener {
+public class AutoBlock extends Module implements ClickListener, PacketDelayListener, AttackEntityListener, TickListener, RenderListener, SlowDownListener {
    private final StringValue mode;
    private final DoubleValue startBlockingAdditionalRange;
    private final DoubleValue maximumPlayerHurtTime;
@@ -51,13 +58,23 @@ public class AutoBlock extends Module implements ClickListener, PacketDelayListe
    private int unblockHitTicks;
    private final AtomicBoolean lagBlocking;
    private boolean delayingPackets;
+   private final ShowSettings show;
+   private final SettingGroup noSlowGroup;
+   private final BooleanValue noSlowEnabled;
+   private final DoubleValue noSlowPercent;
+   private final DoubleValue noSlowAirPercent;
+   private final DoubleValue noSlowDuration;
+   private final DoubleValue noSlowAirDuration;
+   private final BooleanValue noSlowSprint;
+   private boolean noSlowBlockActive;
+   private long noSlowBlockStartMs;
 
    public AutoBlock() {
        super("AutoBlock", "AutomatisiertesBlockieren", Color.green, Categorys.LEGIT);
       this.mode = new StringValue(this, "Mode", "Default", new String[]{"Default", "Lag"});
       this.startBlockingAdditionalRange = new DoubleValue(this, "StartBlockingAdditionalRange", 0.5, 0.0, 2.0, 2);
       this.maximumPlayerHurtTime = new DoubleValue(this, "MaximumPlayerHurtTime", 4.0, 3.0, 10.0, 0);
-      this.maximumHurtTime = new DoubleValue(this, "MaximumHurtTime", 1.0, 4.0, 0.0, 0);
+      this.maximumHurtTime = new DoubleValue(this, "MaximumHurtTime", 1.0, 0.0, 10.0, 0);
       this.ticksToTryHitAfterUnblock = new DoubleValue(this, "TicksToTryHitAfterUnblock", 2.0, 0.0, 4.0, 0);
       this.maximumLagDuration = (RandomizedRangeSettings)(new RandomizedRangeSettings(this, "MaximumLagDuration", 250.0, 350.0, 0.0, 1000.0, 0)).withoutNotInARow().withVisibility(() -> this.isLagMode());
       this.subtractOwnPingFromLagDuration = new BooleanValue(this, "SubtractOwnPingFromLagDuration", false);
@@ -72,6 +89,28 @@ public class AutoBlock extends Module implements ClickListener, PacketDelayListe
       this.unblockHitTicks = 0;
       this.lagBlocking = new AtomicBoolean(false);
       this.delayingPackets = false;
+      this.show = new ShowSettings(
+         this, null, true, new String[]{"Block", "Blocking", "Custom"}, "Block", false, null, null, false, null, null
+      );
+      this.noSlowGroup = new SettingGroup(this, "NoSlow", true);
+      this.noSlowEnabled = new BooleanValue(this, "Enabled", true, this.noSlowGroup);
+      this.noSlowPercent = (DoubleValue)new DoubleValue(this, "NoSlow%", 100.0, 0.0, 100.0, 0, this.noSlowGroup)
+         .named("NoSlow")
+         .withStep(5.0)
+         .visibleWhen(() -> this.noSlowEnabled.getValue());
+      this.noSlowAirPercent = (DoubleValue)new DoubleValue(this, "NoSlowAir%", 100.0, 0.0, 100.0, 0, this.noSlowGroup)
+         .named("NoSlowAir")
+         .withStep(5.0)
+         .visibleWhen(() -> this.noSlowEnabled.getValue());
+      this.noSlowDuration = (DoubleValue)new DoubleValue(this, "Duration", 0.0, 0.0, 1000.0, 0, this.noSlowGroup)
+         .withStep(10.0)
+         .visibleWhen(() -> this.noSlowEnabled.getValue());
+      this.noSlowAirDuration = (DoubleValue)new DoubleValue(this, "DurationAir", 0.0, 0.0, 1000.0, 0, this.noSlowGroup)
+         .withStep(10.0)
+         .visibleWhen(() -> this.noSlowEnabled.getValue());
+      this.noSlowSprint = (BooleanValue)new BooleanValue(this, "Sprint", true, this.noSlowGroup).withVisibility(() -> this.noSlowEnabled.getValue());
+      this.noSlowBlockActive = false;
+      this.noSlowBlockStartMs = 0L;
    }
 
    @Override
@@ -80,6 +119,15 @@ public class AutoBlock extends Module implements ClickListener, PacketDelayListe
 
    @Override
    public void onDisable() {
+      this.target = null;
+      this.active.set(false);
+      this.lagBlocking.set(false);
+      this.delayingPackets = false;
+      this.noSlowBlockActive = false;
+   }
+
+   public boolean isActivelyBlocking() {
+      return this.isToggled() && mc.thePlayer != null && (this.active.get() || mc.thePlayer.isBlocking());
    }
 
    @Override
@@ -87,6 +135,44 @@ public class AutoBlock extends Module implements ClickListener, PacketDelayListe
       this.toggleEventSubscription((byte)7, 90000);
       this.toggleEventSubscription((byte)25);
       this.toggleEventSubscription((byte)1);
+      this.toggleEventSubscription((byte)40);
+      this.toggleEventSubscription((byte)32);
+      this.toggleEventSubscription((byte)23);
+   }
+
+   @Override
+   public void onTick2() {
+      if (mc.thePlayer == null || mc.theWorld == null) {
+         return;
+      }
+
+      if (mc.currentScreen != null) {
+         this.active.set(false);
+         this.lagBlocking.set(false);
+         this.delayingPackets = false;
+      }
+
+      this.updateShow(null, false);
+   }
+
+   @Override
+   public void onRender(float f, ScaledResolution sr) {
+      this.updateShow(sr, true);
+   }
+
+   private void updateShow(ScaledResolution sr, boolean renderHud) {
+      if (mc.thePlayer == null) {
+         return;
+      }
+
+      boolean active = this.active.get();
+      if (renderHud) {
+         if (sr != null) {
+            this.show.renderHud(sr, active, null, null, null);
+         }
+      } else {
+         this.show.updateArrayList(active, null, null, null);
+      }
    }
 
    @Override
@@ -184,6 +270,42 @@ public class AutoBlock extends Module implements ClickListener, PacketDelayListe
       }
    }
 
+   @Override
+   public void onSlowDown(EventSlowDown event) {
+      if (mc.thePlayer == null
+         || !this.isToggled()
+         || !this.noSlowEnabled.getValue()
+         || !this.isHoldingSword()
+         || !mc.thePlayer.isUsingItem()) {
+         this.noSlowBlockActive = false;
+         return;
+      }
+
+      long now = System.currentTimeMillis();
+      if (!this.noSlowBlockActive) {
+         this.noSlowBlockActive = true;
+         this.noSlowBlockStartMs = now;
+      }
+
+      boolean inAir = !mc.thePlayer.onGround;
+      double percent = inAir ? this.noSlowAirPercent.getValue() : this.noSlowPercent.getValue();
+      if (percent <= 0.0) {
+         return;
+      }
+
+      double duration = inAir ? this.noSlowAirDuration.getValue() : this.noSlowDuration.getValue();
+      if (duration > 0.0 && (double)(now - this.noSlowBlockStartMs) > duration) {
+         return;
+      }
+
+      float multiplier = (float)(0.2 + 0.8 * (percent / 100.0));
+      event.setForwardMultiplier(multiplier);
+      event.setStrafeMultiplier(multiplier);
+      if (this.noSlowSprint.getValue()) {
+         event.setAllowSprint(true);
+      }
+   }
+
    private void triggerBlock(EventClick event) {
       event.addRightClicks((byte)1);
       if (!this.interactAutoBlock.getValue()) {
@@ -253,7 +375,7 @@ public class AutoBlock extends Module implements ClickListener, PacketDelayListe
          }
       }
 
-      if (!this.targetSelectionSettings.getTargetFilter().matches(this.target)) {
+      if (this.target != null && !this.targetSelectionSettings.getTargetFilter().matches(this.target)) {
          this.target = null;
       }
 

@@ -85,9 +85,12 @@ import net.minecraft.client.gui.ScaledResolution;
 import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.renderer.RenderHelper;
 import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.item.Item;
 import net.minecraft.item.ItemBlock;
 import net.minecraft.item.ItemStack;
 import net.minecraft.network.Packet;
+import net.minecraft.network.play.server.S2FPacketSetSlot;
+import net.minecraft.network.play.server.S30PacketWindowItems;
 import net.minecraft.potion.Potion;
 import net.minecraft.potion.PotionEffect;
 import net.minecraft.util.AxisAlignedBB;
@@ -199,6 +202,8 @@ public class Scaffold
    public final BooleanValue intaveSafe;
    public final BooleanValue intaveFast;
    public final StringValue pitchSelection;
+   public final StringValue pitchMode;
+   public final StringValue yawMode;
    public final DoubleValue maxPitchCorrection;
    public final DoubleValue maxPitchCorrectionAtBlockClutch;
    public final BooleanValue expand;
@@ -306,6 +311,11 @@ public class Scaffold
    public final RandomizedRangeSettings stackCountToStartSwitchProcess;
    public final RandomizedRangeSettings backSwitchTickDelay;
    public final BooleanValue dynamicBackSwitchTickDelay;
+   public final BooleanValue autoSwapLowStack;
+   public final DoubleValue lowStackThreshold;
+   public final BooleanValue desyncFix;
+   private final int[] serverHotbarCounts;
+   private final boolean[] serverHotbarCountsKnown;
    public final SettingGroup visuals;
    private final BooleanValue thirdPersonMode;
    public final BooleanValue hideSneakAnimation;
@@ -374,6 +384,18 @@ public class Scaffold
    private boolean safeWalkEdgeDetected;
    private boolean godBridgeJumpHeld;
    private float godBridgeAxisYaw, godBridgeDrift;
+   private boolean noPitchLocked;
+   private float noPitchLockedPitch;
+   private boolean noYawLocked;
+   private float noYawLockedYaw;
+   private boolean noYawLockedDiagonal;
+   private float noYawTargetYaw;
+   private float noYawStraightYaw;
+   private float noYawAimYaw;
+   private float noYawSteppedYaw;
+   private float noYawSnappedMoveYaw;
+   private boolean noYawSnappedMoveYawSet;
+   private boolean noYawStraightAim;
    private int blocksPlacedSinceJump;
    private boolean yawRandomizationTriggered;
    private boolean pitchRandomizationTriggered;
@@ -648,6 +670,8 @@ public class Scaffold
       this.pitchSelection = new StringValue(
          this, "PitchSelection", "Nearest", new String[]{"Nearest", "Furthest", "Highest", "Lowest", "Mid", "Random"}, this.rotations
       );
+      this.pitchMode = new StringValue(this, "PitchMode", "Off", new String[]{"Off", "NoPitch"}, this.rotations);
+      this.yawMode = new StringValue(this, "YawMode", "Off", new String[]{"Off", "NoYaw"}, this.rotations);
       this.maxPitchCorrection = new DoubleValue(this, "MaxPitchCorrection", 180.0, 0.0, 180.0, 2, this.rotations).visibleWhen(() -> this.isMaxPitchCorrectionVisible());
       this.maxPitchCorrectionAtBlockClutch = new DoubleValue(this, "MaxPitchCorrectionAtBlockClutch", 180.0, 0.0, 180.0, 2, this.rotations).visibleWhen(() -> this.isMaxPitchCorrectionClutchVisible());
       this.expand = new BooleanValue(this, "Expand", false, this.rotations);
@@ -885,6 +909,13 @@ public class Scaffold
       this.stackCountToStartSwitchProcess = (RandomizedRangeSettings)new RandomizedRangeSettings(this, "StackCountToStartSwitchProcess", 0.0, 0.0, 0.0, 5.0, 0, this.miscellaneous).withVisibility(() -> this.isStackCountToStartSwitchVisible());
       this.backSwitchTickDelay = (RandomizedRangeSettings)(new RandomizedRangeSettings(this, "BackSwitchTickDelay", 5.0, 10.0, 0.0, 40.0, 0, this.miscellaneous)).withoutNotInARow().withVisibility(() -> this.isBackSwitchTickDelayVisible());
       this.dynamicBackSwitchTickDelay = (BooleanValue)new BooleanValue(this, "DynamicBackSwitchTickDelay", true, this.miscellaneous).withVisibility(() -> this.isDynamicBackSwitchTickDelayVisible());
+      this.autoSwapLowStack = (BooleanValue)new BooleanValue(this, "AutoSwapLowStack", false, this.miscellaneous).withDisplayName("AutoSwapLowStack");
+      this.lowStackThreshold = (DoubleValue)new DoubleValue(this, "LowStackThreshold", 3.0, 1.0, 64.0, 0, this.miscellaneous)
+         .withDisplayName("LowStackThreshold")
+         .withVisibility(() -> this.autoSwapLowStack.getValue());
+      this.desyncFix = (BooleanValue)new BooleanValue(this, "DesyncFix", false, this.miscellaneous).withDisplayName("DesyncFix");
+      this.serverHotbarCounts = new int[9];
+      this.serverHotbarCountsKnown = new boolean[9];
       this.visuals = (SettingGroup)(new SettingGroup(this, "Visuals", true)).markVisualOnly();
       this.thirdPersonMode = (BooleanValue)(new BooleanValue(this, "ThirdPersonMode", false, this.visuals)).markVisualOnly();
       BooleanValue booleanValue87 = new BooleanValue(this, "HideSneakAnimation", false, this.visuals);
@@ -990,6 +1021,18 @@ public class Scaffold
       this.wasCardinalDirection = false;
       this.safeWalkEdgeDetected = false;
       this.godBridgeJumpHeld = false;
+      this.noPitchLocked = false;
+      this.noPitchLockedPitch = 0.0F;
+      this.noYawLocked = false;
+      this.noYawLockedYaw = 0.0F;
+      this.noYawLockedDiagonal = false;
+      this.noYawTargetYaw = 0.0F;
+      this.noYawStraightYaw = 0.0F;
+      this.noYawAimYaw = 0.0F;
+      this.noYawSteppedYaw = 0.0F;
+      this.noYawSnappedMoveYaw = 0.0F;
+      this.noYawSnappedMoveYawSet = false;
+      this.noYawStraightAim = false;
       this.blocksPlacedSinceJump = 0;
       this.yawRandomizationTriggered = false;
       this.pitchRandomizationTriggered = false;
@@ -1041,6 +1084,11 @@ public class Scaffold
 
    @Override
    public void onEnable() {
+      for (int i = 0; i < 9; i++) {
+         this.serverHotbarCounts[i] = 0;
+         this.serverHotbarCountsKnown[i] = false;
+      }
+
       this.targetBlockPos = null;
       this.tellyPredictedBlockDistance = 0;
       this.lastPlacedBlockPos = null;
@@ -1093,6 +1141,18 @@ public class Scaffold
       this.initialStrafeDirectionPending = true;
       this.directionChangePending = false;
       this.savedThirdPersonView = mc.gameSettings.thirdPersonView;
+      this.noPitchLocked = false;
+      this.noPitchLockedPitch = 0.0F;
+      this.noYawLocked = false;
+      this.noYawLockedYaw = 0.0F;
+      this.noYawLockedDiagonal = false;
+      this.noYawTargetYaw = 0.0F;
+      this.noYawStraightYaw = 0.0F;
+      this.noYawAimYaw = 0.0F;
+      this.noYawSteppedYaw = 0.0F;
+      this.noYawSnappedMoveYaw = 0.0F;
+      this.noYawSnappedMoveYawSet = false;
+      this.noYawStraightAim = false;
       this.keepInitialPitch = false;
       this.lastStrictYawSector = -1;
       this.sameYBlockTopPlaced = false;
@@ -1109,6 +1169,18 @@ public class Scaffold
    @Override
    public void onDisable() {
       mc.getTimer().timerSpeed = 1.0F;
+      this.noPitchLocked = false;
+      this.noPitchLockedPitch = 0.0F;
+      this.noYawLocked = false;
+      this.noYawLockedYaw = 0.0F;
+      this.noYawLockedDiagonal = false;
+      this.noYawTargetYaw = 0.0F;
+      this.noYawStraightYaw = 0.0F;
+      this.noYawAimYaw = 0.0F;
+      this.noYawSteppedYaw = 0.0F;
+      this.noYawSnappedMoveYaw = 0.0F;
+      this.noYawSnappedMoveYawSet = false;
+      this.noYawStraightAim = false;
       this.selectedBlockSlot = -1;
       this.slotMinStackThresholds.clear();
       this.rotationKinematicState = null;
@@ -1279,6 +1351,7 @@ public class Scaffold
       }
 
       if (this.canRunScaffoldInCurrentScreen()) {
+         this.handleAutoSwapLowStack();
          this.blockPlacementData = this.findBlockPlacementData();
          BlockPos targetBlockPos2 = this.targetBlockPos;
          if (this.blockPlacementData != null) {
@@ -1457,8 +1530,15 @@ public class Scaffold
                         n = this.switchToExploitSlot();
                      }
 
+                     int placementSlot = mc.thePlayer.inventory.currentItem;
+                     if (!this.canPlaceWithServerCount()) {
+                        this.restoreExploitSlot(n);
+                        return false;
+                     }
+
                      if (mc.playerController
                         .onPlayerRightClick(mc.thePlayer, mc.theWorld, mc.thePlayer.getHeldItem(), hit.getBlockPos(), hit.sideHit, hit.hitVec)) {
+                        this.onBlockPlacedFromCurrentSlot(placementSlot);
                         this.hasPlacedFirstBlock = true;
                         this.placedBlocksSinceSneak++;
                         this.godBridgePlacedBlocks++;
@@ -1507,6 +1587,7 @@ public class Scaffold
                   if (sideHit == EnumFacing.UP) {
                      boolean flag11 = PlayerUtil.canPlaceHeldItemAtMouseOver(mc.thePlayer.getCurrentEquippedItem());
                      if ((!this.sameY.getValue() || !flag11 || this.rightClickHeldOnGround || this.isStationaryTowering())
+                        && (!this.isNoYawStraightAimActive() || this.isToweringWhileMoving())
                         && blockPos2.equalsPos(this.targetBlockPos)
                         && this.canClickWithPause()
                         && (!this.hover.getValue() || this.hoverOffsetActive)
@@ -1546,6 +1627,7 @@ public class Scaffold
                               )
                               && !this.sameYBlockJumpActive
                      )
+                     && (!this.isNoYawStraightAimActive() || blockPos2.equalsPos(this.targetBlockPos))
                      && this.canClickWithPause()
                      && this.canPlaceAtEdge()) {
                      double d8;
@@ -1587,9 +1669,106 @@ public class Scaffold
    }
 
    @Override
+   public void onPacket(EventPacket event) {
+      Packet packet = event.getPacket();
+      if (packet instanceof S2FPacketSetSlot) {
+         S2FPacketSetSlot setSlot = (S2FPacketSetSlot)packet;
+         int slot = setSlot.getSlot();
+         if (setSlot.getWindowId() == 0 && slot >= 36 && slot <= 44) {
+            ItemStack stack = setSlot.getItem();
+            this.serverHotbarCounts[slot - 36] = stack != null ? stack.stackSize : 0;
+            this.serverHotbarCountsKnown[slot - 36] = true;
+         }
+      } else if (packet instanceof S30PacketWindowItems) {
+         S30PacketWindowItems windowItems = (S30PacketWindowItems)packet;
+         if (windowItems.getWindowId() == 0 && windowItems.getItemStacks() != null && windowItems.getItemStacks().length >= 45) {
+            for (int i = 0; i < 9; i++) {
+               ItemStack stack = windowItems.getItemStacks()[36 + i];
+               this.serverHotbarCounts[i] = stack != null ? stack.stackSize : 0;
+               this.serverHotbarCountsKnown[i] = true;
+            }
+         }
+      }
+   }
+
+   @Override
    public void onPacket2(EventPacket event) {
       if (this.intave.getValue() && this.intaveSafe.getValue() && this.waitingForStartEdge) {
          this.intave14TimeBlockPlaceCheck.onClientPacket(event.getPacket());
+      }
+   }
+
+   private void handleAutoSwapLowStack() {
+      if (!this.autoSwapLowStack.getValue() || mc.thePlayer == null || mc.thePlayer.inventory == null) {
+         return;
+      }
+
+      ItemStack held = mc.thePlayer.getCurrentEquippedItem();
+      if (held == null || !(held.getItem() instanceof ItemBlock) || !BlockUtil.isValidScaffoldBlock(held)) {
+         return;
+      }
+
+      if ((double)held.stackSize >= this.lowStackThreshold.getValue()) {
+         return;
+      }
+
+      int current = mc.thePlayer.inventory.currentItem;
+      int bestSlot = -1;
+      int bestSize = held.stackSize;
+      int bestSameSlot = -1;
+      int bestSameSize = held.stackSize;
+      Item heldItem = held.getItem();
+
+      for (int i = 0; i < 9; i++) {
+         if (i != current) {
+            ItemStack stack = mc.thePlayer.inventory.mainInventory[i];
+            if (stack != null && stack.getItem() instanceof ItemBlock && BlockUtil.isValidScaffoldBlock(stack)) {
+               if (this.desyncFix.getValue() && this.serverHotbarCountsKnown[i] && this.serverHotbarCounts[i] <= 0) {
+                  continue;
+               }
+
+               if (stack.getItem() == heldItem) {
+                  if (stack.stackSize > bestSameSize) {
+                     bestSameSize = stack.stackSize;
+                     bestSameSlot = i;
+                  }
+               } else if (stack.stackSize > bestSize) {
+                  bestSize = stack.stackSize;
+                  bestSlot = i;
+               }
+            }
+         }
+      }
+
+      if (bestSameSlot != -1) {
+         bestSlot = bestSameSlot;
+      }
+
+      if (bestSlot != -1) {
+         mc.thePlayer.inventory.currentItem = bestSlot;
+      }
+   }
+
+   private boolean canPlaceWithServerCount() {
+      if (!this.desyncFix.getValue() || mc.thePlayer == null) {
+         return true;
+      }
+
+      int slot = mc.thePlayer.inventory.currentItem;
+      if (slot < 0 || slot >= 9 || !this.serverHotbarCountsKnown[slot]) {
+         return true;
+      }
+
+      return this.serverHotbarCounts[slot] > 0;
+   }
+
+   private void onBlockPlacedFromCurrentSlot(int slot) {
+      if (!this.desyncFix.getValue() || slot < 0 || slot >= 9 || !this.serverHotbarCountsKnown[slot]) {
+         return;
+      }
+
+      if (this.serverHotbarCounts[slot] > 0) {
+         this.serverHotbarCounts[slot]--;
       }
    }
 
@@ -1971,7 +2150,11 @@ public class Scaffold
                }
             }
 
-            if (this.isStrafeActive() && RotationUtil.isNearCardinalYaw(this.getMovementYaw()) && this.targetBlockPos != null && this.correctStrafeWithKeyBinds.getValue()) {
+            if (this.isStrafeActive()
+               && RotationUtil.isNearCardinalYaw(this.getMovementYaw())
+               && this.targetBlockPos != null
+               && this.correctStrafeWithKeyBinds.getValue()
+               && !this.isNoYawStraightModeForEvent(event)) {
                double lastValue3 = this.correctStrafeWithKeyBindsWidth.getLastValue();
                float strafeYawOffset2 = this.strafeYawOffset;
                boolean value3 = this.correctStrafeWithKeyBindsCage.getValue();
@@ -2101,6 +2284,7 @@ public class Scaffold
                this.handleGodBridgeInput(event);
             }
 
+            this.applyNoYawStraightMoveInput(event);
             this.lastAppliedStrafeInput = event.getMoveForward() != 0.0F ? (int)event.getMoveStrafe() : (int)event.getMoveForward();
          }
       }
@@ -2822,7 +3006,9 @@ public class Scaffold
          f += (float)(mc.thePlayer.ticksExisted % 2 == 0 ? 1 : 0);
       }
 
-      if (this.randomizeYaw.getValue() && (this.getYawRandomizeChance() > 0.0 || this.yawRandomizationTriggered)) {
+      if (this.randomizeYaw.getValue()
+         && this.yawMode.getSelectedValue().equals("Off")
+         && (this.getYawRandomizeChance() > 0.0 || this.yawRandomizationTriggered)) {
          boolean flag5 = this.yawRandomizationTriggered;
          f += this.computeYawRandomOffset(flag5);
       }
@@ -2846,8 +3032,16 @@ public class Scaffold
          f = ClientManagers.rotationController.getPreviousRotation().yaw;
       }
 
+      this.noYawStraightAim = this.shouldUseNoYawStraightAim();
+      if (this.noYawStraightAim) {
+         this.noYawStraightYaw = this.getNoYawStraightServerYaw();
+      } else {
+         this.noYawStraightYaw = f;
+         this.noYawSnappedMoveYawSet = false;
+      }
+      this.noYawAimYaw = f;
       if (this.targetBlockPos == null) {
-         return new TuplePair(new Rotation(f, pitch), true);
+         return new TuplePair(new Rotation(this.noYawStraightAim ? this.noYawStraightYaw : f, pitch), true);
       } else {
          Block block;
          block = mc.theWorld.getBlockState(this.targetBlockPos).getBlock();
@@ -2904,6 +3098,7 @@ public class Scaffold
             }
 
             rotationsToPos = RotationUtil.applyGcdFix(rotationsToPos, ClientManagers.rotationController.getPreviousRotation());
+            this.noYawAimYaw = rotationsToPos.yaw;
             return new TuplePair(rotationsToPos, true);
          } else {
             if (RotationUtil.isNearCardinalYaw(f) && this.isLicenseValid()) {
@@ -2913,7 +3108,8 @@ public class Scaffold
                   }
 
                   float lastValue = (float)this.staticPitch.getLastValue();
-                  Rotation rotation = new Rotation(f, lastValue);
+                  this.noYawAimYaw = f;
+                  Rotation rotation = new Rotation(this.noYawStraightAim ? this.noYawStraightYaw : f, lastValue);
                   return new TuplePair(this.applyMinimalMouseMovement(rotation), true);
                }
             } else if (this.staticPitchBoolDiagonal.getValue() && (!mc.gameSettings.keyBindJump.isKeyDown() || this.staticPitchAtJumpDiagonal.getValue()) && !this.shouldIgnoreDiagonalStaticPitchForClutch()) {
@@ -2922,16 +3118,19 @@ public class Scaffold
                }
 
                float lastValue2 = (float)this.staticPitchDiagonal.getLastValue();
-               Rotation rotation2 = new Rotation(f, lastValue2);
+               this.noYawAimYaw = f;
+               Rotation rotation2 = new Rotation(this.noYawStraightAim ? this.noYawStraightYaw : f, lastValue2);
                return new TuplePair(this.applyMinimalMouseMovement(rotation2), true);
             }
 
             if (this.godBridge.getValue()) {
                Float edgePitch = this.getPartialEdgePitch(f);
+               this.noYawAimYaw = f;
                return new TuplePair(new Rotation(f, edgePitch != null ? edgePitch : this.getGodBridgePitch()), true);
             }
 
-            return new TuplePair(new Rotation(f, pitch), false);
+            this.noYawAimYaw = f;
+            return new TuplePair(new Rotation(this.noYawStraightAim ? this.noYawStraightYaw : f, pitch), false);
          }
       }
    }
@@ -3005,6 +3204,7 @@ public class Scaffold
    private void updateStandardRotation() {
       TuplePair tuplePair = this.computeTargetRotation();
       Rotation first = (Rotation)tuplePair.getFirst();
+      this.noYawTargetYaw = first.yaw;
       Rotation rotation;
       if (this.isBezierRotationModeActive()) {
          this.bezierRotationStepper.aimSpeed = this.getActiveAimSpeed() / 100.0 * 16.0 + 2.0;
@@ -3055,6 +3255,7 @@ public class Scaffold
          rotation = new Rotation(f6, rotationUtil6.stepPitchAccelerated(f2, f10, f7, randomizedRangeSettings2, f8));
       }
 
+      this.noYawSteppedYaw = rotation.yaw;
       if ((Boolean)tuplePair.getSecond()) {
          float pitch = rotation.pitch;
          this.applyScaffoldRotation(rotation.yaw, pitch, (MovingObjectPosition)null, false);
@@ -3092,7 +3293,10 @@ public class Scaffold
 
                if (this.isAtBlockEdgeForYaw(yaw4) && this.targetBlockPos != null) {
                   float f11 = yaw4;
-                  if (this.randomizeYaw.getValue() && this.randomizeYawChanceWhilePitchRotation.getValue() > 0.0 && yaw4 == ClientManagers.rotationController.getPreviousRotation().yaw) {
+                  if (this.randomizeYaw.getValue()
+                     && this.yawMode.getSelectedValue().equals("Off")
+                     && this.randomizeYawChanceWhilePitchRotation.getValue() > 0.0
+                     && yaw4 == ClientManagers.rotationController.getPreviousRotation().yaw) {
                      this.yawRandomizationTriggered = true;
                      yaw4 = RotationUtil.applyYawGcd(this.computeYawRandomOffset(true) + yaw4, ClientManagers.rotationController.getPreviousRotation().yaw);
                   }
@@ -3367,22 +3571,44 @@ public class Scaffold
    }
 
    private void applyScaffoldRotation(float f, float f2, MovingObjectPosition hit, boolean flag, boolean flag2) {
-      this.rotationUtil.updateLastRotationSpeeds(new Rotation(f, f2), ClientManagers.rotationController.getPreviousRotation());
+      float aimedYaw = f;
+      float aimedPitch = f2;
+      String yawModeValue = this.yawMode.getSelectedValue();
+      String pitchModeValue = this.pitchMode.getSelectedValue();
+      f = this.applyYawMode(f, hit);
+      f2 = this.applyPitchMode(f2, hit);
+      boolean noYawStraightAim = this.noYawStraightAim && yawModeValue.equals("NoYaw");
+      Rotation previousRotation = ClientManagers.rotationController.getPreviousRotation();
+      this.rotationUtil.updateLastRotationSpeeds(new Rotation(f, f2), previousRotation);
       this.overrideRayTrace = hit;
-      if (this.randomizeYaw.getValue() && this.randomizeYawChanceWhilePitchRotation.getValue() > 0.0 && f2 != ClientManagers.rotationController.getPreviousRotation().pitch && !flag && f == ClientManagers.rotationController.getPreviousRotation().yaw) {
+      if (noYawStraightAim && this.overrideRayTrace != null && !this.isValidSideHitOnTarget(this.overrideRayTrace)) {
+         this.overrideRayTrace = null;
+      }
+      if (this.randomizeYaw.getValue()
+         && this.randomizeYawChanceWhilePitchRotation.getValue() > 0.0
+         && aimedPitch != previousRotation.pitch
+         && !flag
+         && yawModeValue.equals("Off")
+         && f == previousRotation.yaw) {
          this.yawRandomizationTriggered = true;
-         f = RotationUtil.applyYawGcd(this.computeYawRandomOffset(true) + f, ClientManagers.rotationController.getPreviousRotation().yaw);
+         f = RotationUtil.applyYawGcd(this.computeYawRandomOffset(true) + f, previousRotation.yaw);
          if (this.overrideRayTrace != null) {
-            this.overrideRayTrace = RayCastUtil.rayCast(1.0F, f, f2);
+            this.overrideRayTrace = RayCastUtil.rayCast(1.0F, f, aimedPitch);
          }
       }
 
-      if ((f != ClientManagers.rotationController.getPreviousRotation().yaw || this.getPitchRandomizeChance() > 0.0) && this.randomizePitch.getValue() && f2 == ClientManagers.rotationController.getPreviousRotation().pitch) {
+      if ((f != previousRotation.yaw || this.getPitchRandomizeChance() > 0.0)
+         && this.randomizePitch.getValue()
+         && f2 == previousRotation.pitch
+         && pitchModeValue.equals("Off")) {
          this.pitchRandomizationTriggered = true;
-         f2 = RotationUtil.applyPitchGcd(this.computePitchRandomOffset(f != ClientManagers.rotationController.getPreviousRotation().yaw) + f2, ClientManagers.rotationController.getPreviousRotation().pitch);
-         if (f == ClientManagers.rotationController.getPreviousRotation().yaw == this.randomizeYaw.getValue() && this.randomizeYawChanceWhilePitchRotation.getValue() > 0.0 && f2 != ClientManagers.rotationController.getPreviousRotation().pitch) {
+         f2 = RotationUtil.applyPitchGcd(this.computePitchRandomOffset(f != previousRotation.yaw) + f2, previousRotation.pitch);
+         if (f == previousRotation.yaw == this.randomizeYaw.getValue()
+            && this.randomizeYawChanceWhilePitchRotation.getValue() > 0.0
+            && yawModeValue.equals("Off")
+            && f2 != previousRotation.pitch) {
             this.yawRandomizationTriggered = true;
-            f = RotationUtil.applyYawGcd(this.computeYawRandomOffset(true) + f, ClientManagers.rotationController.getPreviousRotation().yaw);
+            f = RotationUtil.applyYawGcd(this.computeYawRandomOffset(true) + f, previousRotation.yaw);
          }
 
          if (this.overrideRayTrace != null) {
@@ -3390,10 +3616,38 @@ public class Scaffold
          }
       }
 
-      float previousPitch = ClientManagers.rotationController.getPreviousRotation().pitch;
-      boolean settlingOnGodBridgePitch = !this.godBridgeResetting && Math.abs(f2 - this.getGodBridgePitch()) < Math.abs(previousPitch - this.getGodBridgePitch());
+      if (noYawStraightAim) {
+         if (this.targetBlockPos != null && this.overrideRayTrace == null) {
+            this.overrideRayTrace = this.findSideHitAtYaw(this.noYawAimYaw, f2);
+         }
+      } else {
+         if (hit == null
+            && this.targetBlockPos != null
+            && !yawModeValue.equals("Off")
+            && f != aimedYaw
+            && this.overrideRayTrace == null) {
+            MovingObjectPosition aimedHit = RayCastUtil.rayCast(1.0F, aimedYaw, f2);
+            if (aimedHit != null && aimedHit.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK) {
+               this.overrideRayTrace = aimedHit;
+            }
+         }
+
+         if (hit == null
+            && this.targetBlockPos != null
+            && !pitchModeValue.equals("Off")
+            && f2 != aimedPitch
+            && this.overrideRayTrace == null) {
+            MovingObjectPosition aimedHit = RayCastUtil.rayCast(1.0F, f, aimedPitch);
+            if (aimedHit != null && aimedHit.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK) {
+               this.overrideRayTrace = aimedHit;
+            }
+         }
+      }
+
+      boolean settlingOnGodBridgePitch = !this.godBridgeResetting
+         && Math.abs(aimedPitch - this.getGodBridgePitch()) < Math.abs(previousRotation.pitch - this.getGodBridgePitch());
       float godBridgeOffset = MathHelper.wrapAngleTo180_float(f - this.godBridgeAxisYaw);
-      if (this.godBridge.getValue() && (f != ClientManagers.rotationController.getPreviousRotation().yaw || f2 != previousPitch && !settlingOnGodBridgePitch)) {
+      if (this.godBridge.getValue() && (f != previousRotation.yaw || aimedPitch != previousRotation.pitch && !settlingOnGodBridgePitch)) {
          this.resetGodBridgeState();
       } else if (this.godBridge.getValue() && !this.godBridgeResetting && (this.godBridgeDrift += godBridgeOffset) * Math.signum(godBridgeOffset) > 3.0F) {
          f -= Math.signum(godBridgeOffset) * (float)Math.pow(mc.gameSettings.mouseSensitivity * 0.6F + 0.2F, 3.0) * 1.2F;
@@ -3402,12 +3656,210 @@ public class Scaffold
       ClientManagers.rotationController.requestRotation2(new float[]{f, f2}, (byte)-1, this, this.getRotationPriority());
    }
 
+   private float applyYawMode(float yaw, MovingObjectPosition hit) {
+      String yawModeValue = this.yawMode.getSelectedValue();
+      if (!yawModeValue.equals("NoYaw")) {
+         this.noYawLocked = false;
+         this.noYawLockedDiagonal = false;
+         return yaw;
+      }
+
+      if (this.noYawStraightAim) {
+         this.noYawLocked = false;
+         this.noYawLockedDiagonal = false;
+         return this.noYawSteppedYaw;
+      }
+
+      if (this.noYawLocked) {
+         if (this.shouldUnlockNoYawForDiagonal()) {
+            this.noYawLocked = false;
+         } else {
+            return this.noYawLockedYaw;
+         }
+      }
+
+      float previousYaw = ClientManagers.rotationController.getPreviousRotation().yaw;
+      boolean aimed = hit != null || Math.abs(MathHelper.wrapAngleTo180_float(yaw - previousYaw)) <= 0.75F;
+      if (this.targetBlockPos != null && aimed) {
+         this.noYawLocked = true;
+         this.noYawLockedYaw = yaw;
+         this.noYawLockedDiagonal = !RotationUtil.isNearCardinalYaw(this.getMovementYaw());
+      }
+
+      return yaw;
+   }
+
+   private boolean shouldUseNoYawStraightAim() {
+      return this.yawMode.getSelectedValue().equals("NoYaw")
+         && this.isNoYawDiagonalMovement()
+         && MoveUtil.isMoving()
+         && !this.isStationaryTowering()
+         && !this.godBridge.getValue();
+   }
+
+   private boolean isNoYawDiagonalMovement() {
+      boolean forwardKey = mc.gameSettings.keyBindForward.isKeyDown() != mc.gameSettings.keyBindBack.isKeyDown();
+      boolean strafeKey = mc.gameSettings.keyBindLeft.isKeyDown() != mc.gameSettings.keyBindRight.isKeyDown();
+      return forwardKey && strafeKey;
+   }
+
+   private boolean isNoYawStraightAimActive() {
+      return this.shouldUseNoYawStraightAim();
+   }
+
+   private boolean isNoYawStraightModeForEvent(EventMoveInput event) {
+      return this.yawMode.getSelectedValue().equals("NoYaw")
+         && this.isNoYawDiagonalMovement()
+         && !this.godBridge.getValue()
+         && !this.isStationaryTowering()
+         && (event.getMoveForward() != 0.0F || event.getMoveStrafe() != 0.0F);
+   }
+
+   private float getRawMovementKeyYawOffset() {
+      float forward = 0.0F;
+      float strafe = 0.0F;
+      if (mc.gameSettings.keyBindForward.isKeyDown()) {
+         forward += 1.0F;
+      }
+
+      if (mc.gameSettings.keyBindBack.isKeyDown()) {
+         forward -= 1.0F;
+      }
+
+      if (mc.gameSettings.keyBindLeft.isKeyDown()) {
+         strafe += 1.0F;
+      }
+
+      if (mc.gameSettings.keyBindRight.isKeyDown()) {
+         strafe -= 1.0F;
+      }
+
+      return forward == 0.0F && strafe == 0.0F ? 0.0F : (float)(-Math.toDegrees(Math.atan2((double)strafe, (double)forward)));
+   }
+
+   private float snapMoveYawWithHysteresis(float desiredMoveYaw) {
+      if (this.noYawSnappedMoveYawSet) {
+         float diff = Math.abs(MathHelper.wrapAngleTo180_float(desiredMoveYaw - this.noYawSnappedMoveYaw));
+         if (diff <= 27.0F) {
+            return this.noYawSnappedMoveYaw;
+         }
+      }
+
+      float snapped = MathHelper.wrapAngleTo180_float((float)(Math.round(desiredMoveYaw / 45.0F) * 45L));
+      this.noYawSnappedMoveYaw = snapped;
+      this.noYawSnappedMoveYawSet = true;
+      return snapped;
+   }
+
+   private float getNoYawStraightServerYaw() {
+      float rawOffset = this.getRawMovementKeyYawOffset();
+      float desiredMoveYaw = MathHelper.wrapAngleTo180_float(Augustus.getInstance().getYawPitchHelper().realYaw + rawOffset);
+      float snappedMoveYaw = this.snapMoveYawWithHysteresis(desiredMoveYaw);
+      return MathHelper.wrapAngleTo180_float(snappedMoveYaw);
+   }
+
+   private void applyNoYawStraightMoveInput(EventMoveInput event) {
+      if (!this.isNoYawStraightModeForEvent(event)) {
+         return;
+      }
+
+      float forward = event.getMoveForward();
+      float strafe = event.getMoveStrafe();
+      float rawOffset = (float)(-Math.toDegrees(Math.atan2((double)strafe, (double)forward)));
+      float desiredMoveYaw = MathHelper.wrapAngleTo180_float(Augustus.getInstance().getYawPitchHelper().realYaw + rawOffset);
+      float snappedMoveYaw = this.snapMoveYawWithHysteresis(desiredMoveYaw);
+      event.setYaw(MathHelper.wrapAngleTo180_float(snappedMoveYaw - rawOffset));
+   }
+
+   private boolean isValidSideHitOnTarget(MovingObjectPosition hit) {
+      if (hit == null || hit.typeOfHit != MovingObjectPosition.MovingObjectType.BLOCK || hit.getBlockPos() == null) {
+         return false;
+      }
+
+      if (this.targetBlockPos == null || !this.targetBlockPos.equalsPos(hit.getBlockPos())) {
+         return false;
+      }
+
+      if (!BlockUtil.isSolidBlock(hit.getBlockPos())) {
+         return false;
+      }
+
+      if (hit.sideHit == EnumFacing.DOWN || hit.sideHit == EnumFacing.UP) {
+         return false;
+      }
+
+      return !this.intave.getValue() || hit.hitVec.yCoord % 1.0 < 0.88 && hit.hitVec.yCoord % 1.0 > 0.18;
+   }
+
+   private MovingObjectPosition findSideHitAtYaw(float yaw, float preferredPitch) {
+      MovingObjectPosition direct = RayCastUtil.rayCast(1.0F, yaw, preferredPitch);
+      if (this.isValidSideHitOnTarget(direct)) {
+         return direct;
+      }
+
+      MovingObjectPosition best = null;
+      double bestDelta = Double.MAX_VALUE;
+      float previousPitch = ClientManagers.rotationController.getPreviousRotation().pitch;
+
+      for (float pitch = 15.0F; pitch < 85.0F; pitch += 0.25F) {
+         float applied = RotationUtil.applyPitchGcd(pitch, previousPitch);
+         MovingObjectPosition hit = RayCastUtil.rayCast(1.0F, yaw, applied);
+         if (this.isValidSideHitOnTarget(hit)) {
+            double delta = Math.abs((double)(applied - preferredPitch));
+            if (delta < bestDelta) {
+               bestDelta = delta;
+               best = hit;
+            }
+         }
+      }
+
+      return best;
+   }
+
+   private boolean shouldUnlockNoYawForDiagonal() {
+      boolean diagonalMovement = !RotationUtil.isNearCardinalYaw(this.getMovementYaw());
+      if (!diagonalMovement && !this.noYawLockedDiagonal) {
+         return false;
+      }
+
+      float delta = Math.abs(MathHelper.wrapAngleTo180_float(this.noYawTargetYaw - this.noYawLockedYaw));
+      if (delta > 90.0F) {
+         delta = 180.0F - delta;
+      }
+
+      return delta > 10.0F;
+   }
+
+   private float applyPitchMode(float pitch, MovingObjectPosition hit) {
+      String pitchModeValue = this.pitchMode.getSelectedValue();
+      if (!pitchModeValue.equals("NoPitch")) {
+         this.noPitchLocked = false;
+         return pitch;
+      }
+
+      if (this.noPitchLocked) {
+         return this.noPitchLockedPitch;
+      }
+
+      float previousPitch = ClientManagers.rotationController.getPreviousRotation().pitch;
+      boolean aimed = hit != null || Math.abs(pitch - previousPitch) <= 0.75F;
+      if (this.targetBlockPos != null && aimed) {
+         this.noPitchLocked = true;
+         this.noPitchLockedPitch = pitch;
+      }
+
+      return pitch;
+   }
+
    private int getRotationPriority() {
       return 0;
    }
 
    private boolean shouldApplyStrafeYaw(float f) {
-      return this.isStrafeActive() && RotationUtil.isNearCardinalYaw(f) && this.targetBlockPos != null;
+      return this.isStrafeActive()
+         && RotationUtil.isNearCardinalYaw(f)
+         && this.targetBlockPos != null
+         && !this.shouldUseNoYawStraightAim();
    }
 
    private double getPitchDeltaFromNull(long l, float[] floats) {
@@ -4097,6 +4549,7 @@ public class Scaffold
          && this.intaveFast.getValue()
          && MoveUtil.isMoving()
          && !this.isStationaryTowering()
+         && !this.shouldUseNoYawStraightAim()
          && (f > -2.0F && f < 2.0F || f > 88.0F && f < 92.0F || f < -178.0F || f > 178.0F || f < -88.0F && f > -92.0F)
          && mc.thePlayer.onGround
          && !mc.gameSettings.keyBindJump.isKeyDown();
@@ -4187,9 +4640,16 @@ public class Scaffold
             n = this.switchToExploitSlot();
          }
 
+         int placementSlot = mc.thePlayer.inventory.currentItem;
+         if (!this.canPlaceWithServerCount()) {
+            this.restoreExploitSlot(n);
+            return false;
+         }
+
          ItemStack currentItem = mc.thePlayer.inventory.getCurrentItem();
          int n3 = currentItem != null ? currentItem.stackSize : 0;
          if (mc.playerController.onPlayerRightClick(mc.thePlayer, mc.theWorld, currentItem, mc.objectMouseOver.getBlockPos(), mc.objectMouseOver.sideHit, mc.objectMouseOver.hitVec)) {
+            this.onBlockPlacedFromCurrentSlot(placementSlot);
             this.hasPlacedFirstBlock = true;
             this.placedBlocksSinceSneak++;
             this.godBridgePlacedBlocks++;
@@ -4244,9 +4704,16 @@ public class Scaffold
             n = this.switchToExploitSlot();
          }
 
+         int placementSlot = mc.thePlayer.inventory.currentItem;
+         if (!this.canPlaceWithServerCount()) {
+            this.restoreExploitSlot(n);
+            return false;
+         }
+
          ItemStack currentItem = mc.thePlayer.inventory.getCurrentItem();
          int n3 = currentItem != null ? currentItem.stackSize : 0;
          if (mc.playerController.onPlayerRightClick(mc.thePlayer, mc.theWorld, currentItem, mc.objectMouseOver.getBlockPos(), mc.objectMouseOver.sideHit, mc.objectMouseOver.hitVec)) {
+            this.onBlockPlacedFromCurrentSlot(placementSlot);
             if (this.sameYBlockJumpActive) {
                this.sameYBlockTopPlaced = true;
             }
