@@ -26,6 +26,7 @@ import net.augustus.modules.modes.speed.VerusSpeedMode;
 import net.augustus.modules.modes.speed.MotionSpeedMode;
 import net.augustus.modules.modes.speed.VerusLowHopSpeedMode;
 import net.augustus.modules.modes.speed.MatrixSpeedMode;
+import net.augustus.modules.modes.speed.MatrixHopSpeedMode;
 import net.augustus.modules.modes.speed.Matrix7SpeedMode;
 import net.augustus.utils.file.DirectoryWatcher;
 import net.augustus.modules.modes.speed.VulcanYPortSpeedMode;
@@ -103,6 +104,8 @@ public class Speed
    public final BooleanValue correctMovement;
    public final BooleanValue notWhileInCobweb;
    public final BooleanValue notWhileInWater;
+   public final BooleanValue matrixLowHop;
+   public final DoubleValue extraGroundBoost;
    private final HashMap modesByName;
    private final HashMap builtinModes;
    private final String customModesDir;
@@ -142,6 +145,8 @@ public class Speed
       this.correctMovement = new BooleanValue(this, "CorrectMovement", true);
       this.notWhileInCobweb = new BooleanValue(this, "NotWhileInCobweb", true);
       this.notWhileInWater = new BooleanValue(this, "NotWhileInWater", true);
+      this.matrixLowHop = (BooleanValue)new BooleanValue(this, "MatrixLowHop", true).withVisibility(() -> this.isMatrixHopVisible());
+      this.extraGroundBoost = new DoubleValue(this, "ExtraGroundBoost", 0.2, 0.0, 0.5, 2).visibleWhen(() -> this.isMatrixHopVisible());
       this.modesByName = new HashMap();
       this.customModesDir = ClientPaths.CLIENT_DIR + File.separator + "motionmodifier" + File.separator + "speed";
       this.suppressedByEnvironment = new AtomicBoolean(false);
@@ -151,6 +156,7 @@ public class Speed
       this.registerMode(new OldMineplexSpeedMode("OldMineplex", this));
       this.registerMode(new OldMatrixSpeedMode("OldMatrix", this));
       this.registerMode(new MatrixSpeedMode("Matrix", this));
+      this.registerMode(new MatrixHopSpeedMode("MatrixHop", this));
       this.registerMode(new Matrix7SpeedMode("Matrix7", this));
       this.registerMode(new OldMinemoraSpeedMode("OldMinemora", this));
       this.registerMode(new OldNCPSpeedMode("OldNCP", this));
@@ -466,6 +472,10 @@ public class Speed
 
    private boolean isVanillaSpeedVisible() {
       return this.mode.getSelectedValue().equals("VOnGround") || this.mode.getSelectedValue().equals("VBhop");
+   }
+
+   private boolean isMatrixHopVisible() {
+      return this.mode.getSelectedValue().equals("MatrixHop");
    }
 
 
