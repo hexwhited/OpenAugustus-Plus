@@ -237,6 +237,8 @@ public class Augustus {
          e.printStackTrace();
       }
 
+      MediaController.getInstance().close();
+
       try {
          if (Minecraft.getMinecraft() != null && Minecraft.getMinecraft().getSession() != null) {
             Minecraft.getMinecraft().getSession().updatePlayTime(false);
