@@ -27,7 +27,6 @@ import net.augustus.modules.modes.speed.MotionSpeedMode;
 import net.augustus.modules.modes.speed.VerusLowHopSpeedMode;
 import net.augustus.modules.modes.speed.MatrixSpeedMode;
 import net.augustus.modules.modes.speed.MatrixHopSpeedMode;
-import net.augustus.modules.modes.speed.Matrix7SpeedMode;
 import net.augustus.utils.file.DirectoryWatcher;
 import net.augustus.modules.modes.speed.VulcanYPortSpeedMode;
 import net.augustus.modules.modes.speed.OldMineplexSpeedMode;
@@ -110,6 +109,7 @@ public class Speed
    private final HashMap builtinModes;
    private final String customModesDir;
    private final VOnGroundSpeedMode vOnGroundSpeedMode;
+   private final MatrixHopSpeedMode matrixHopSpeedMode;
    private static final FeatureListJsonCodec JSON_CODEC = new FeatureListJsonCodec();
    private AtomicBoolean suppressedByEnvironment;
 
@@ -156,8 +156,7 @@ public class Speed
       this.registerMode(new OldMineplexSpeedMode("OldMineplex", this));
       this.registerMode(new OldMatrixSpeedMode("OldMatrix", this));
       this.registerMode(new MatrixSpeedMode("Matrix", this));
-      this.registerMode(new MatrixHopSpeedMode("MatrixHop", this));
-      this.registerMode(new Matrix7SpeedMode("Matrix7", this));
+      this.registerMode(this.matrixHopSpeedMode = new MatrixHopSpeedMode("MatrixHop", this));
       this.registerMode(new OldMinemoraSpeedMode("OldMinemora", this));
       this.registerMode(new OldNCPSpeedMode("OldNCP", this));
       this.registerMode(new CubeCraftSpeedMode("CubeCraft", this));
@@ -202,6 +201,10 @@ public class Speed
 
    @Override
    public void onEnable() {
+      if ("Matrix7".equals(this.mode.getSelectedValue())) {
+         this.mode.setSelectedValue("MatrixHop");
+      }
+
       mc.getTimer().timerSpeed = 1.0F;
       if (mc.thePlayer != null) {
          mc.thePlayer.setSpeedInAir(0.02F);
@@ -404,6 +407,10 @@ public class Speed
    }
 
    private SpeedMode getActiveMode() {
+      if ("Matrix7".equals(this.mode.getSelectedValue())) {
+         return this.matrixHopSpeedMode;
+      }
+
       return (SpeedMode)(this.modesByName.getOrDefault(this.mode.getSelectedValue(), this.vOnGroundSpeedMode));
    }
 
@@ -416,7 +423,9 @@ public class Speed
    }
 
    private void syncModeSettingOptions() {
-      if (!this.modesByName.containsKey(this.mode.getSelectedValue())) {
+      if ("Matrix7".equals(this.mode.getSelectedValue())) {
+         this.mode.setSelectedValue("MatrixHop");
+      } else if (!this.modesByName.containsKey(this.mode.getSelectedValue())) {
          this.mode.setSelectedValue((String)this.modesByName.keySet().iterator().next());
       }
 
@@ -475,7 +484,7 @@ public class Speed
    }
 
    private boolean isMatrixHopVisible() {
-      return this.mode.getSelectedValue().equals("MatrixHop");
+      return this.mode.getSelectedValue().equals("MatrixHop") || this.mode.getSelectedValue().equals("Matrix7");
    }
 
 

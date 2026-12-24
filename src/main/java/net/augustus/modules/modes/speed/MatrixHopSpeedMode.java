@@ -1,6 +1,7 @@
 package net.augustus.modules.modes.speed;
 
 import net.augustus.events.EventMotion;
+import net.augustus.events.EventMove;
 import net.augustus.events.EventMoveEntity;
 import net.augustus.events.EventMoveInput;
 import net.augustus.modules.movement.Speed;
@@ -63,7 +64,8 @@ public class MatrixHopSpeedMode extends SpeedMode {
             ? horizontalSpeed
             : horizontalSpeed + this.speed.extraGroundBoost.getValue();
          MoveUtil.strafe(targetSpeed, 1.0F);
-         mc.thePlayer.motionY = lowHop ? NORMAL_JUMP_MOTION - LOW_HOP_OFFSET : NORMAL_JUMP_MOTION;
+         mc.thePlayer.motionY = this.getHopMotion();
+         mc.thePlayer.isAirBorne = true;
       } else if (!scaffoldActive && horizontalSpeed < AIR_STRAFE_THRESHOLD) {
          MoveUtil.strafe();
       }
@@ -89,5 +91,25 @@ public class MatrixHopSpeedMode extends SpeedMode {
 
    @Override
    public void onPreMoveInput(EventMoveInput event) {
+   }
+
+   @Override
+   public void onJumpMove(EventMove event) {
+      // Neutralise the vanilla sprint-jump boost for a manual space jump so it cannot
+      // stack extra horizontal motion on top of the Matrix hop. Jumps issued by other
+      // modules (Step, Scaffold, LongJump, ...) are left untouched.
+      if (mc.thePlayer == null || !mc.thePlayer.jumping) {
+         return;
+      }
+
+      event.cancel();
+      if (mc.thePlayer.onGround) {
+         mc.thePlayer.motionY = this.getHopMotion();
+         mc.thePlayer.isAirBorne = true;
+      }
+   }
+
+   private double getHopMotion() {
+      return this.speed.matrixLowHop.getValue() ? NORMAL_JUMP_MOTION - LOW_HOP_OFFSET : NORMAL_JUMP_MOTION;
    }
 }
