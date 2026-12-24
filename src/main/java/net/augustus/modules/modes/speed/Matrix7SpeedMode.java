@@ -8,7 +8,7 @@ import net.augustus.modules.movement.Speed;
 import net.augustus.utils.MoveUtil;
 import net.augustus.utils.world.BlockUtil;
 
-public class MatrixHopSpeedMode extends SpeedMode {
+public class Matrix7SpeedMode extends SpeedMode {
    private static final double NORMAL_JUMP_MOTION = 0.42;
    private static final double LOW_HOP_OFFSET = 3.48E-3;
    private static final float LOW_HOP_JUMP_FACTOR = 0.026F;
@@ -18,7 +18,7 @@ public class MatrixHopSpeedMode extends SpeedMode {
    private static final double AIR_STRAFE_THRESHOLD = 0.19;
    private static final float FALL_DISTANCE_THRESHOLD = 0.4F;
 
-   public MatrixHopSpeedMode(String str, Speed speed) {
+   public Matrix7SpeedMode(String str, Speed speed) {
       super(str, speed);
    }
 

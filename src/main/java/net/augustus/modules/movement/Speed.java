@@ -26,7 +26,7 @@ import net.augustus.modules.modes.speed.VerusSpeedMode;
 import net.augustus.modules.modes.speed.MotionSpeedMode;
 import net.augustus.modules.modes.speed.VerusLowHopSpeedMode;
 import net.augustus.modules.modes.speed.MatrixSpeedMode;
-import net.augustus.modules.modes.speed.MatrixHopSpeedMode;
+import net.augustus.modules.modes.speed.Matrix7SpeedMode;
 import net.augustus.utils.file.DirectoryWatcher;
 import net.augustus.modules.modes.speed.VulcanYPortSpeedMode;
 import net.augustus.modules.modes.speed.OldMineplexSpeedMode;
@@ -109,7 +109,7 @@ public class Speed
    private final HashMap builtinModes;
    private final String customModesDir;
    private final VOnGroundSpeedMode vOnGroundSpeedMode;
-   private final MatrixHopSpeedMode matrixHopSpeedMode;
+   private final Matrix7SpeedMode matrix7SpeedMode;
    private static final FeatureListJsonCodec JSON_CODEC = new FeatureListJsonCodec();
    private AtomicBoolean suppressedByEnvironment;
 
@@ -145,8 +145,8 @@ public class Speed
       this.correctMovement = new BooleanValue(this, "CorrectMovement", true);
       this.notWhileInCobweb = new BooleanValue(this, "NotWhileInCobweb", true);
       this.notWhileInWater = new BooleanValue(this, "NotWhileInWater", true);
-      this.matrixLowHop = (BooleanValue)new BooleanValue(this, "MatrixLowHop", true).withVisibility(() -> this.isMatrixHopVisible());
-      this.extraGroundBoost = new DoubleValue(this, "ExtraGroundBoost", 0.2, 0.0, 0.5, 2).visibleWhen(() -> this.isMatrixHopVisible());
+      this.matrixLowHop = (BooleanValue)new BooleanValue(this, "MatrixLowHop", true).withVisibility(() -> this.isMatrix7Visible());
+      this.extraGroundBoost = new DoubleValue(this, "ExtraGroundBoost", 0.2, 0.0, 0.5, 2).visibleWhen(() -> this.isMatrix7Visible());
       this.modesByName = new HashMap();
       this.customModesDir = ClientPaths.CLIENT_DIR + File.separator + "motionmodifier" + File.separator + "speed";
       this.suppressedByEnvironment = new AtomicBoolean(false);
@@ -156,7 +156,7 @@ public class Speed
       this.registerMode(new OldMineplexSpeedMode("OldMineplex", this));
       this.registerMode(new OldMatrixSpeedMode("OldMatrix", this));
       this.registerMode(new MatrixSpeedMode("Matrix", this));
-      this.registerMode(this.matrixHopSpeedMode = new MatrixHopSpeedMode("MatrixHop", this));
+      this.registerMode(this.matrix7SpeedMode = new Matrix7SpeedMode("Matrix7", this));
       this.registerMode(new OldMinemoraSpeedMode("OldMinemora", this));
       this.registerMode(new OldNCPSpeedMode("OldNCP", this));
       this.registerMode(new CubeCraftSpeedMode("CubeCraft", this));
@@ -201,8 +201,8 @@ public class Speed
 
    @Override
    public void onEnable() {
-      if ("Matrix7".equals(this.mode.getSelectedValue())) {
-         this.mode.setSelectedValue("MatrixHop");
+      if ("MatrixHop".equals(this.mode.getSelectedValue())) {
+         this.mode.setSelectedValue("Matrix7");
       }
 
       mc.getTimer().timerSpeed = 1.0F;
@@ -407,8 +407,8 @@ public class Speed
    }
 
    private SpeedMode getActiveMode() {
-      if ("Matrix7".equals(this.mode.getSelectedValue())) {
-         return this.matrixHopSpeedMode;
+      if ("MatrixHop".equals(this.mode.getSelectedValue())) {
+         return this.matrix7SpeedMode;
       }
 
       return (SpeedMode)(this.modesByName.getOrDefault(this.mode.getSelectedValue(), this.vOnGroundSpeedMode));
@@ -423,8 +423,8 @@ public class Speed
    }
 
    private void syncModeSettingOptions() {
-      if ("Matrix7".equals(this.mode.getSelectedValue())) {
-         this.mode.setSelectedValue("MatrixHop");
+      if ("MatrixHop".equals(this.mode.getSelectedValue())) {
+         this.mode.setSelectedValue("Matrix7");
       } else if (!this.modesByName.containsKey(this.mode.getSelectedValue())) {
          this.mode.setSelectedValue((String)this.modesByName.keySet().iterator().next());
       }
@@ -483,8 +483,8 @@ public class Speed
       return this.mode.getSelectedValue().equals("VOnGround") || this.mode.getSelectedValue().equals("VBhop");
    }
 
-   private boolean isMatrixHopVisible() {
-      return this.mode.getSelectedValue().equals("MatrixHop") || this.mode.getSelectedValue().equals("Matrix7");
+   private boolean isMatrix7Visible() {
+      return this.mode.getSelectedValue().equals("Matrix7") || this.mode.getSelectedValue().equals("MatrixHop");
    }
 
 
