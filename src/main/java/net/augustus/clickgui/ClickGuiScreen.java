@@ -47,7 +47,8 @@ public class ClickGuiScreen extends GuiScreen {
    private static final int NEW_DOCK_ACCENT = 0xFF52AEEB;
    private static final int NEW_DOCK_TEXT = 0xFFC2C4C6;
    private static final Map<Integer, Float> NEW_DOCK_HOVER = new HashMap<>();
-   private static final Map<Integer, Float> NEW_DOCK_ACTIVE = new HashMap<>();
+   private static final Map<Integer, Float> NEW_DOCK_OPEN = new HashMap<>();
+   private static final Map<Integer, Float> NEW_DOCK_SELECTED = new HashMap<>();
    private static long newDockLastFrameNanos;
    private int centerX;
    private final GlStateSaver glStateSaver2;
@@ -183,7 +184,7 @@ public class ClickGuiScreen extends GuiScreen {
       return -1;
    }
 
-   private int getNewDockActiveIndex() {
+   private int getNewDockSelectedIndex() {
       if (this.activeWindow != null && this.activeWindow.isVisible()) {
          for (int i = 0; i < this.dockWindows.length; i++) {
             if (this.dockWindows[i] == this.activeWindow) {
@@ -212,6 +213,10 @@ public class ClickGuiScreen extends GuiScreen {
 
    private static int withDockAlpha(int color, float alpha) {
       int a = (int)((float)(color >> 24 & 255) * Math.max(0.0F, Math.min(1.0F, alpha)));
+      if (a <= 0) {
+         return 0;
+      }
+
       return a << 24 | color & 16777215;
    }
 
@@ -406,15 +411,17 @@ public class ClickGuiScreen extends GuiScreen {
       int width = this.getNewDockWidth();
       int height = this.getNewDockHeight();
       int hovered = this.closingScreen || this.isOverOpenWindow(mouseX, mouseY) ? -1 : this.getNewDockButtonAt(mouseX, mouseY);
-      int activeIndex = this.getNewDockActiveIndex();
+      int selectedIndex = this.getNewDockSelectedIndex();
       float factor = (float)(1.0 - Math.exp(-17.0 * (double)dt));
       RoundRectShader shader = RoundRectShader.getInstance();
 
       for (int i = 0; i < this.dockWindows.length; i++) {
          float hoverTarget = i == hovered ? 1.0F : 0.0F;
-         float activeTarget = i == activeIndex ? 1.0F : 0.0F;
+         float openTarget = this.dockWindows[i].isVisible() ? 1.0F : 0.0F;
+         float selectedTarget = i == selectedIndex ? 1.0F : 0.0F;
          NEW_DOCK_HOVER.put(i, approachDockValue(NEW_DOCK_HOVER.getOrDefault(i, 0.0F), hoverTarget, factor));
-         NEW_DOCK_ACTIVE.put(i, approachDockValue(NEW_DOCK_ACTIVE.getOrDefault(i, 0.0F), activeTarget, factor));
+         NEW_DOCK_OPEN.put(i, approachDockValue(NEW_DOCK_OPEN.getOrDefault(i, 0.0F), openTarget, factor));
+         NEW_DOCK_SELECTED.put(i, approachDockValue(NEW_DOCK_SELECTED.getOrDefault(i, 0.0F), selectedTarget, factor));
       }
 
       for (int layer = 3; layer >= 1; layer--) {
@@ -435,27 +442,35 @@ public class ClickGuiScreen extends GuiScreen {
       for (int i = 0; i < this.dockWindows.length; i++) {
          int slotLeft = this.getNewDockSlotLeft(i);
          float hover = NEW_DOCK_HOVER.getOrDefault(i, 0.0F);
-         float active = NEW_DOCK_ACTIVE.getOrDefault(i, 0.0F);
+         float open = NEW_DOCK_OPEN.getOrDefault(i, 0.0F);
+         float selected = NEW_DOCK_SELECTED.getOrDefault(i, 0.0F);
          if (hover > 0.01F) {
-            shader.drawRoundedRect2((float)slotLeft, (float)slotTop, (float)NEW_DOCK_SLOT, (float)NEW_DOCK_SLOT, 10.0F, withDockAlpha(0x18FFFFFF, hover));
+            float hoverAlpha = hover * (1.0F - 0.75F * selected);
+            if (hoverAlpha > 0.01F) {
+               shader.drawRoundedRect2((float)slotLeft, (float)slotTop, (float)NEW_DOCK_SLOT, (float)NEW_DOCK_SLOT, 10.0F, withDockAlpha(0x14FFFFFF, hoverAlpha));
+            }
          }
 
-         if (active > 0.01F) {
+         if (selected > 0.01F) {
             shader.drawRoundedRect2(
-               (float)(slotLeft - 1), (float)(slotTop - 1), (float)(NEW_DOCK_SLOT + 2), (float)(NEW_DOCK_SLOT + 2), 11.0F, withDockAlpha(0xFF2F90D5, active * 0.16F)
+               (float)(slotLeft - 1), (float)(slotTop - 1), (float)(NEW_DOCK_SLOT + 2), (float)(NEW_DOCK_SLOT + 2), 11.0F, withDockAlpha(0xFF2F90D5, selected * 0.14F)
             );
-            shader.drawRoundedRect2((float)slotLeft, (float)slotTop, (float)NEW_DOCK_SLOT, (float)NEW_DOCK_SLOT, 10.0F, withDockAlpha(NEW_DOCK_ACTIVE_BG, active));
+            shader.drawRoundedRect2((float)slotLeft, (float)slotTop, (float)NEW_DOCK_SLOT, (float)NEW_DOCK_SLOT, 10.0F, withDockAlpha(NEW_DOCK_ACTIVE_BG, selected));
             shader.drawRoundedOutline2(
-               (float)slotLeft + 0.5F, (float)slotTop + 0.5F, (float)NEW_DOCK_SLOT - 1.0F, (float)NEW_DOCK_SLOT - 1.0F, 9.5F, 1.0F, withDockAlpha(0xFF3D95CF, active * 0.55F)
+               (float)slotLeft + 0.5F, (float)slotTop + 0.5F, (float)NEW_DOCK_SLOT - 1.0F, (float)NEW_DOCK_SLOT - 1.0F, 9.5F, 1.3F, withDockAlpha(0xFF3F9AD4, selected * 0.95F)
             );
-            float lineWidth = 6.0F + 9.0F * active;
-            float lineX = (float)slotLeft + ((float)NEW_DOCK_SLOT - lineWidth) / 2.0F;
-            shader.drawRoundedRect2(lineX, (float)slotTop + 4.5F, lineWidth, 2.4F, 1.2F, withDockAlpha(NEW_DOCK_ACCENT, active));
          }
 
-         int idleColor = mixDockColor(NEW_DOCK_TEXT, 0xFFF2F2F2, hover);
-         int iconColor = mixDockColor(idleColor, NEW_DOCK_ACCENT, active);
-         float iconScale = 1.0F + 0.07F * hover + 0.045F * active;
+         if (open > 0.01F) {
+            float lineWidth = 6.0F + 9.0F * open;
+            float lineX = (float)slotLeft + ((float)NEW_DOCK_SLOT - lineWidth) / 2.0F;
+            shader.drawRoundedRect2(lineX, (float)slotTop + 4.5F, lineWidth, 2.4F, 1.2F, withDockAlpha(NEW_DOCK_ACCENT, open));
+         }
+
+         int openColor = mixDockColor(NEW_DOCK_TEXT, 0xFFEBEBEB, open);
+         int hoverColor = mixDockColor(openColor, 0xFFFFFFFF, hover * 0.8F);
+         int iconColor = mixDockColor(hoverColor, NEW_DOCK_ACCENT, selected);
+         float iconScale = 1.0F + 0.07F * hover + 0.045F * selected;
          float iconCenterX = (float)slotLeft + (float)NEW_DOCK_SLOT / 2.0F;
          float iconCenterY = (float)slotTop + (float)NEW_DOCK_SLOT / 2.0F;
          this.drawNewDockIcon(i, iconCenterX, iconCenterY, iconColor, iconScale);

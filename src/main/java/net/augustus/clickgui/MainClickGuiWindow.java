@@ -199,6 +199,10 @@ public class MainClickGuiWindow extends ClickGuiWindow {
    private static int newWithAlpha(int color, float alpha) {
       int a = color >>> 24 & 0xFF;
       int newAlpha = Math.max(0, Math.min(255, Math.round((float)a * newClamp01(alpha))));
+      if (newAlpha <= 0) {
+         return 0;
+      }
+
       return newAlpha << 24 | color & 0xFFFFFF;
    }
 
@@ -1051,8 +1055,12 @@ public class MainClickGuiWindow extends ClickGuiWindow {
    }
 
    private void drawNewInfoIcon(int x, int y) {
-      RoundRectShader.getInstance().drawRoundedOutline2((float)x, (float)y, 12.0F, 12.0F, 6.0F, 1.1F, 0xFF7A7777);
-      FontManager.rubikGuiSmall.drawString("i", x + 5.0, y + 1.0, 0xFF8D8A8A);
+      RoundRectShader shader = RoundRectShader.getInstance();
+      int iconColor = 0xFF858282;
+      shader.drawRoundedOutline2((float)x, (float)y, 12.0F, 12.0F, 6.0F, 1.15F, iconColor);
+      float centerX = (float)x + 6.0F;
+      shader.drawRoundedRect2(centerX - 0.9F, (float)y + 3.05F, 1.8F, 1.8F, 0.9F, iconColor);
+      shader.drawRoundedRect2(centerX - 0.9F, (float)y + 5.55F, 1.8F, 3.85F, 0.9F, iconColor);
    }
 
    private void drawNewSettingRow(NewSettingRow row, int left, int right, int y, int mouseX, int mouseY) {
