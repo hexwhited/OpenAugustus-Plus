@@ -156,6 +156,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
    private int newLastLocalMouseY;
    private static final ResourceLocation NEW_CLIENT_LOGO = new ResourceLocation("augustus", "pictures/logo.png");
    private final HashMap newSwitchAnimations = new HashMap();
+   private final HashMap newGroupAnimations = new HashMap();
    private final HashMap newHoverAnimations = new HashMap();
    private final HashMap newSliderAnimations = new HashMap();
    private long newLastFrameNanos;
@@ -191,6 +192,37 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       value = newClamp01(value);
       float inverted = 1.0F - value;
       return 1.0F - inverted * inverted * inverted;
+   }
+
+   private static float newEvaluateGroupAnimation(NewGroupAnimation animation, long now) {
+      if (animation.durationNanos <= 0L) {
+         return animation.to;
+      }
+
+      float progress = newClamp01((float)(now - animation.startNanos) / (float)animation.durationNanos);
+      float eased = progress * progress * (3.0F - 2.0F * progress);
+      return animation.from + (animation.to - animation.from) * eased;
+   }
+
+   private float animateGroupExpansion(SettingGroup group) {
+      long now = System.nanoTime();
+      float target = group.isExpanded() ? 1.0F : 0.0F;
+      NewGroupAnimation animation = (NewGroupAnimation)this.newGroupAnimations.get(group);
+      if (animation == null) {
+         this.newGroupAnimations.put(group, new NewGroupAnimation(target, now));
+         return target;
+      }
+
+      if (animation.to != target) {
+         float current = newEvaluateGroupAnimation(animation, now);
+         float remaining = Math.abs(target - current);
+         animation.from = current;
+         animation.to = target;
+         animation.startNanos = now;
+         animation.durationNanos = Math.max(80000000L, (long)(3.0E8 * Math.max(0.35, remaining)));
+      }
+
+      return newEvaluateGroupAnimation(animation, now);
    }
 
    private static int newColorMix(int from, int to, float amount) {
@@ -256,25 +288,36 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       }
    }
 
+   private static final class NewGroupAnimation {
+      float from;
+      float to;
+      long startNanos;
+      long durationNanos;
+
+      NewGroupAnimation(float value, long now) {
+         this.from = value;
+         this.to = value;
+         this.startNanos = now;
+         this.durationNanos = 1L;
+      }
+   }
+
    private static final class NewSettingRow {
       final Setting setting;
       final int indent;
       final int height;
       final int depth;
-      final float reveal;
-      final float easedReveal;
       final float groupExpansion;
-      final int displayHeight;
+      int y;
+      int clipTop = -1;
+      int clipBottom = Integer.MAX_VALUE;
 
-      NewSettingRow(Setting setting, int indent, int height, float reveal, float groupExpansion) {
+      NewSettingRow(Setting setting, int indent, int height, float groupExpansion) {
          this.setting = setting;
          this.indent = indent;
-         this.height = height;
+         this.height = Math.max(1, height);
          this.depth = Math.max(0, indent / 16);
-         this.reveal = newClamp01(reveal);
-         this.easedReveal = newEaseOutCubic(this.reveal);
          this.groupExpansion = newClamp01(groupExpansion);
-         this.displayHeight = Math.max(0, Math.round((float)height * this.easedReveal));
       }
    }
 
@@ -972,50 +1015,45 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       body.drawString(keyText, keyBoxX + (keyW - (int)body.getStringWidth(keyText)) / 2, keyBoxY + (keyBoxH - (int)body.getFontHeight()) / 2 + 1, 0xFFE3E0E0);
       this.newHitTargets.add(new NewHitTarget(HIT_KEYBIND, keyLabelX - 4, 58, keyBoxX + keyW + 4, 88, module));
       shader.drawRoundedRect2((float)contentX, 124.0F, (float)(contentRight - contentX), 1.0F, 0.0F, NEW_LINE);
-      this.newSettingRows.clear();
-      this.collectNewSettingRows(module, this.newSettingRows, 0);
       int rowsTop = 138;
       int rowsBottom = height - 14;
-      int contentHeight = 0;
-
-      for (Object object : this.newSettingRows) {
-         contentHeight += ((NewSettingRow)object).displayHeight;
-      }
-
+      int contentHeight = this.layoutNewSettingRows(module);
       this.newSettingsScrollOffset = this.newSettingsScrollBar.updateScrollOffset(
          contentHeight, rowsTop, rowsBottom, this.newSettingsScrollOffset, contentX - 6, rowsTop, contentRight - contentX + 12, rowsBottom - rowsTop, mouseX, mouseY
       );
       this.applyNewSettingsClip();
-      int rowY = rowsTop + 4 + this.newSettingsScrollOffset;
+      int contentTop = rowsTop + 4 + this.newSettingsScrollOffset;
 
       for (int rowIndex = 0; rowIndex < this.newSettingRows.size(); rowIndex++) {
          NewSettingRow row = (NewSettingRow)this.newSettingRows.get(rowIndex);
-         int rowDisplayHeight = row.displayHeight;
-         if (rowDisplayHeight > 1 && rowY + rowDisplayHeight >= rowsTop - 2 && rowY <= rowsBottom + 2) {
+         int rowY = contentTop + row.y;
+         int visibleTop = Math.max(rowsTop, rowY);
+         int visibleBottom = Math.min(rowsBottom, rowY + row.height);
+         if (row.clipTop >= 0) {
+            visibleTop = Math.max(visibleTop, contentTop + row.clipTop);
+         }
+
+         if (row.clipBottom != Integer.MAX_VALUE) {
+            visibleBottom = Math.min(visibleBottom, contentTop + row.clipBottom);
+         }
+
+         if (visibleBottom - visibleTop > 0) {
             int hitCountBefore = this.newHitTargets.size();
-            boolean rowClipped = row.easedReveal < 0.999F;
+            boolean rowClipped = visibleTop > rowY || visibleBottom < rowY + row.height;
             if (rowClipped) {
-               int clipTop = Math.max(rowsTop, rowY);
-               int clipBottom = Math.min(rowsBottom, rowY + rowDisplayHeight);
-               if (clipBottom > clipTop) {
-                  GL11.glEnable(GL11.GL_SCISSOR_TEST);
-                  RenderUtil.scissorRectScaled(
-                     (float)(this.getX() + contentX - 8),
-                     (float)(this.getY() + clipTop),
-                     (float)(this.getX() + contentRight + 26),
-                     (float)(this.getY() + clipBottom),
-                     1.0
-                  );
-               }
+               GL11.glEnable(GL11.GL_SCISSOR_TEST);
+               RenderUtil.scissorRectScaled(
+                  (float)(this.getX() + contentX - 8),
+                  (float)(this.getY() + visibleTop),
+                  (float)(this.getX() + contentRight + 26),
+                  (float)(this.getY() + visibleBottom),
+                  1.0
+               );
             }
 
-            int revealSlide = Math.round((1.0F - row.easedReveal) * 14.0F);
-            this.drawNewSettingRow(row, contentX + row.indent + panelSlideX - revealSlide, contentRight + panelSlideX, rowY, mouseX, mouseY);
+            this.drawNewSettingRow(row, contentX + row.indent + panelSlideX, contentRight + panelSlideX, rowY, mouseX, mouseY);
             if (rowClipped) {
                this.applyNewSettingsClip();
-            }
-
-            if (row.easedReveal < 0.75F) {
                while (this.newHitTargets.size() > hitCountBefore) {
                   this.newHitTargets.remove(this.newHitTargets.size() - 1);
                }
@@ -1023,19 +1061,18 @@ public class MainClickGuiWindow extends ClickGuiWindow {
 
             NewSettingRow nextRow = rowIndex + 1 < this.newSettingRows.size() ? (NewSettingRow)this.newSettingRows.get(rowIndex + 1) : null;
             int nextDepth = nextRow == null ? 0 : nextRow.depth;
-            if (row.depth > 0 && nextDepth < row.depth && row.easedReveal > 0.02F) {
+            if (row.depth > 0 && nextDepth < row.depth) {
                int baseLeft = contentX + panelSlideX;
                int closeLeft = baseLeft + nextDepth * 16 + 4;
                int closeWidth = contentRight - closeLeft - 10;
-               if (closeWidth > 4) {
+               int closeY = Math.min(rowY + row.height, visibleBottom) - 1;
+               if (closeWidth > 4 && closeY >= visibleTop) {
                   RoundRectShader.getInstance().drawRoundedRect2(
-                     (float)closeLeft, (float)(rowY + rowDisplayHeight - 1), (float)closeWidth, 1.0F, 0.0F, newWithAlpha(0xFFD8A444, 0.38F * row.easedReveal)
+                     (float)closeLeft, (float)closeY, (float)closeWidth, 1.0F, 0.0F, newWithAlpha(0xFFD8A444, 0.38F)
                   );
                }
             }
          }
-
-         rowY += rowDisplayHeight;
       }
 
       GL11.glDisable(GL11.GL_SCISSOR_TEST);
@@ -1130,43 +1167,78 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       return 60 + (lines - 1) * 30;
    }
 
-   private void collectNewSettingRows(Module module, ArrayList rows, int indent) {
+   private int layoutNewSettingRows(Module module) {
+      this.newSettingRows.clear();
       this.newRangeSettingOwners.clear();
-      for (Object object : module.getSettings()) {
+      return this.layoutNewSettingsList(module.getSettings(), module, this.newSettingRows, 0, 0);
+   }
+
+   private int layoutNewSettingsList(List settings, Module module, ArrayList rows, int indent, int startY) {
+      int cursor = startY;
+      for (Object object : settings) {
          Setting setting = (Setting)object;
          if (this.isNewSettingVisible(setting, module)) {
-            this.addNewSettingItem(setting, module, rows, indent, 1.0F);
+            cursor += this.layoutNewSettingItem(setting, module, rows, indent, cursor);
          }
       }
+
+      return cursor - startY;
    }
 
-   private void addNewSettingItem(Setting setting, Module module, ArrayList rows, int indent, float ancestorReveal) {
-      if (setting instanceof SettingGroup) {
-         SettingGroup group = (SettingGroup)setting;
-         float expansion = this.animateNew(this.newSwitchAnimations, group, group.isExpanded() ? 1.0F : 0.0F, 16.0F);
-         rows.add(new NewSettingRow(group, indent, 42, ancestorReveal, expansion));
-         float childReveal = ancestorReveal * expansion;
-         if (group.isExpanded() || childReveal > 0.001F) {
-            this.collectNewGroupChildren(group, module, rows, indent + 16, childReveal);
-         }
-      } else if (setting instanceof RangeSetting) {
-         RangeSetting rangeSetting = (RangeSetting)setting;
-         this.newRangeSettingOwners.put(rangeSetting.min, rangeSetting);
-         this.newRangeSettingOwners.put(rangeSetting.max, rangeSetting);
-         rows.add(new NewSettingRow(rangeSetting.min, indent, NEW_ROW_HEIGHT, ancestorReveal, 1.0F));
-         rows.add(new NewSettingRow(rangeSetting.max, indent, NEW_ROW_HEIGHT, ancestorReveal, 1.0F));
-      } else {
-         rows.add(new NewSettingRow(setting, indent, this.getNewSettingHeight(setting, indent), ancestorReveal, 1.0F));
-      }
-   }
-
-   private void collectNewGroupChildren(SettingGroup group, Module module, ArrayList rows, int indent, float ancestorReveal) {
+   private int layoutNewGroupChildren(SettingGroup group, Module module, ArrayList rows, int indent, int startY) {
+      int cursor = startY;
       for (Object object : group.getChildren()) {
          Setting setting = (Setting)object;
          setting.setCachedVisible(setting.isVisible());
          if (setting.isVisible() && setting.isCachedVisible() && (setting.isVisualOnly() || !module.isLoadFromConfig() || Augustus.getInstance().isConfigEditingEnabled())) {
-            this.addNewSettingItem(setting, module, rows, indent, ancestorReveal);
+            cursor += this.layoutNewSettingItem(setting, module, rows, indent, cursor);
          }
+      }
+
+      return cursor - startY;
+   }
+
+   private int layoutNewSettingItem(Setting setting, Module module, ArrayList rows, int indent, int y) {
+      if (setting instanceof SettingGroup) {
+         SettingGroup group = (SettingGroup)setting;
+         float expansion = this.animateGroupExpansion(group);
+         int headerHeight = 42;
+         NewSettingRow header = new NewSettingRow(group, indent, headerHeight, expansion);
+         header.y = y;
+         rows.add(header);
+         int childStart = y + headerHeight;
+         int childIndex = rows.size();
+         int childHeight = 0;
+         if (group.isExpanded() || expansion > 0.0005F) {
+            childHeight = this.layoutNewGroupChildren(group, module, rows, indent + 16, childStart);
+         }
+
+         int visibleHeight = childHeight <= 0 ? 0 : Math.max(0, Math.min(childHeight, Math.round((float)childHeight * expansion)));
+         int clipBottom = childStart + visibleHeight;
+         for (int i = childIndex; i < rows.size(); i++) {
+            NewSettingRow child = (NewSettingRow)rows.get(i);
+            child.clipTop = child.clipTop < 0 ? childStart : Math.max(child.clipTop, childStart);
+            child.clipBottom = Math.min(child.clipBottom, clipBottom);
+         }
+
+         return headerHeight + visibleHeight;
+      } else if (setting instanceof RangeSetting) {
+         RangeSetting rangeSetting = (RangeSetting)setting;
+         this.newRangeSettingOwners.put(rangeSetting.min, rangeSetting);
+         this.newRangeSettingOwners.put(rangeSetting.max, rangeSetting);
+         NewSettingRow minRow = new NewSettingRow(rangeSetting.min, indent, NEW_ROW_HEIGHT, 1.0F);
+         minRow.y = y;
+         rows.add(minRow);
+         NewSettingRow maxRow = new NewSettingRow(rangeSetting.max, indent, NEW_ROW_HEIGHT, 1.0F);
+         maxRow.y = y + NEW_ROW_HEIGHT;
+         rows.add(maxRow);
+         return NEW_ROW_HEIGHT * 2;
+      } else {
+         int rowHeight = this.getNewSettingHeight(setting, indent);
+         NewSettingRow row = new NewSettingRow(setting, indent, rowHeight, 1.0F);
+         row.y = y;
+         rows.add(row);
+         return rowHeight;
       }
    }
 
@@ -1272,7 +1344,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
    }
 
    private void drawNewHierarchyGuides(NewSettingRow row, int left, int y) {
-      if (row.depth <= 0 || row.easedReveal <= 0.01F) {
+      if (row.depth <= 0) {
          return;
       }
 
@@ -1282,7 +1354,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       for (int level = 1; level <= row.depth; level++) {
          int guideX = baseLeft + (level - 1) * 16 + 4;
          boolean immediate = level == row.depth;
-         int guideColor = newWithAlpha(0xFFD8A444, (immediate ? 0.42F : 0.20F) * row.easedReveal);
+         int guideColor = newWithAlpha(0xFFD8A444, immediate ? 0.42F : 0.20F);
          shader.drawRoundedRect2((float)guideX, (float)y, 2.0F, (float)row.height, 1.0F, guideColor);
       }
 
@@ -1291,7 +1363,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       int tickY = y + row.height / 2 - (row.setting instanceof SettingGroup ? 2 : 0);
       if (targetX > immediateGuideX) {
          shader.drawRoundedRect2(
-            (float)immediateGuideX, (float)tickY, (float)(targetX - immediateGuideX), 1.0F, 0.0F, newWithAlpha(0xFFD8A444, 0.30F * row.easedReveal)
+            (float)immediateGuideX, (float)tickY, (float)(targetX - immediateGuideX), 1.0F, 0.0F, newWithAlpha(0xFFD8A444, 0.30F)
          );
       }
    }
@@ -1516,7 +1588,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
                (float)(dividerRight - dividerLeft),
                1.0F,
                0.0F,
-               newWithAlpha(0xFF292828, row.easedReveal)
+               newWithAlpha(0xFF292828, 1.0F)
             );
          }
       }
@@ -1783,6 +1855,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       this.newActiveSetting = null;
       this.newConfigsSelected = false;
       this.newSettingsScrollOffset = 0;
+      this.newGroupAnimations.clear();
       this.newSliderAnimations.clear();
       this.clearSearch();
    }
