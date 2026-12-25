@@ -969,10 +969,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       this.newSettingsScrollOffset = this.newSettingsScrollBar.updateScrollOffset(
          contentHeight, rowsTop, rowsBottom, this.newSettingsScrollOffset, contentX - 6, rowsTop, contentRight - contentX + 12, rowsBottom - rowsTop, mouseX, mouseY
       );
-      GL11.glEnable(GL11.GL_SCISSOR_TEST);
-      RenderUtil.scissorRectScaled(
-         (float)(this.getX() + contentX - 8), (float)(this.getY() + rowsTop), (float)(this.getX() + contentRight + 26), (float)(this.getY() + rowsBottom), 1.0
-      );
+      this.applyNewSettingsClip();
       int rowY = rowsTop + 4 + this.newSettingsScrollOffset;
 
       for (Object object2 : this.newSettingRows) {
@@ -1138,6 +1135,17 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       shader.drawRoundedRect2(centerX - 0.9F, (float)y + 5.55F, 1.8F, 3.85F, 0.9F, iconColor);
    }
 
+   private void applyNewSettingsClip() {
+      int contentX = NEW_SIDEBAR_WIDTH + 16;
+      int contentRight = this.getWidth() - 26;
+      int rowsTop = 138;
+      int rowsBottom = this.getHeight() - 14;
+      GL11.glEnable(GL11.GL_SCISSOR_TEST);
+      RenderUtil.scissorRectScaled(
+         (float)(this.getX() + contentX - 8), (float)(this.getY() + rowsTop), (float)(this.getX() + contentRight + 26), (float)(this.getY() + rowsBottom), 1.0
+      );
+   }
+
    private void drawNewDoubleEditor(int right, int y, int rowHeight) {
       CustomFontUtil body = FontManager.rubikGuiBody;
       RoundRectShader shader = RoundRectShader.getInstance();
@@ -1198,7 +1206,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
          RenderUtil.drawRect(caretX, textY - 1.0, caretX + 1.0, textY + textHeight - 1.0, NEW_TEXT);
       }
 
-      GL11.glDisable(GL11.GL_SCISSOR_TEST);
+      this.applyNewSettingsClip();
    }
 
    private void drawNewSettingRow(NewSettingRow row, int left, int right, int y, int mouseX, int mouseY) {
@@ -2106,11 +2114,34 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       return String.format(Locale.ROOT, "%." + decimalPlaces + "f", value).replaceAll("\\.?0+$", "");
    }
 
+   private void positionNewDoubleCaretAt(int localX, int right) {
+      String text = this.newEditingDoubleText == null ? "" : this.newEditingDoubleText;
+      int boxWidth = 78;
+      int padding = 8;
+      int textX = right - boxWidth + padding - Math.round(this.newEditingDoubleScroll);
+      double relativeX = (double)(localX - textX);
+      CustomFontUtil body = FontManager.rubikGuiBody;
+      int bestCaret = 0;
+      double bestDistance = Math.abs(relativeX);
+      for (int i = 1; i <= text.length(); i++) {
+         double width = body.getStringWidth(text.substring(0, i));
+         double distance = Math.abs(relativeX - width);
+         if (distance < bestDistance) {
+            bestDistance = distance;
+            bestCaret = i;
+         }
+      }
+
+      this.newEditingDoubleCaret = bestCaret;
+      this.newEditingDoubleSelectionAnchor = bestCaret;
+      this.newEditingDoubleEditTime = System.currentTimeMillis();
+   }
+
    private void startEditingNewDouble(DoubleValue setting) {
       this.newEditingDouble = setting;
       this.newEditingDoubleText = this.formatNewDoubleForEdit(setting);
       this.newEditingDoubleCaret = this.newEditingDoubleText.length();
-      this.newEditingDoubleSelectionAnchor = 0;
+      this.newEditingDoubleSelectionAnchor = this.newEditingDoubleCaret;
       this.newEditingDoubleEditTime = System.currentTimeMillis();
       this.newEditingDoubleScroll = 0.0F;
       this.newDraggingDouble = null;
@@ -2531,7 +2562,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
                DoubleValue doubleValue = (DoubleValue)hit.target;
                long now = System.currentTimeMillis();
                if (this.newEditingDouble == doubleValue) {
-                  this.newEditingDoubleEditTime = now;
+                  this.positionNewDoubleCaretAt(localX, hit.x2 - 4);
                } else if (this.newLastDoubleValueClick == doubleValue && now - this.newLastDoubleValueClickTime <= 450L) {
                   this.startEditingNewDouble(doubleValue);
                } else {
