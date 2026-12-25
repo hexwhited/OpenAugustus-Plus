@@ -9,6 +9,7 @@ import net.augustus.events.listeners.ClickGuiListener;
 import net.augustus.font.CustomFontUtil;
 import net.augustus.font.FontManager;
 import net.augustus.render.RenderUtil;
+import net.augustus.render.WindowFadeRenderer;
 import net.augustus.settings.BooleanValue;
 import net.augustus.settings.DoubleValue;
 import net.augustus.settings.RangeSetting;
@@ -615,9 +616,11 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       ClickGui clickGui = ClientManagers.moduleManager.clickGui;
       float fadeAlpha = this.getFadeAlpha();
       boolean fadeVisible = fadeAlpha > 0.0F;
-      BlurShadowManager.enableOneShotPass(fadeVisible && clickGui.clickGui.isBlurActive(), fadeVisible && clickGui.clickGui.isShadowActive());
       int backgroundColor = clickGui.backgroundColor.getColorInt((byte)0);
-      BlurShadowManager.submitRenderTask(false, pass -> this.renderBackgroundPass(backgroundColor, clickGui, pass, fadeAlpha));
+      if (!WindowFadeRenderer.isCapturingSnapshot()) {
+         BlurShadowManager.enableOneShotPass(fadeVisible && clickGui.clickGui.isBlurActive(), fadeVisible && clickGui.clickGui.isShadowActive());
+         BlurShadowManager.submitRenderTask(false, pass -> this.renderBackgroundPass(backgroundColor, clickGui, pass, fadeAlpha));
+      }
       if (!this.isFullScreen() && clickGui.backgroundColor.getAlpha() > 0) {
          RenderUtil.drawResizeCornerTriangle(
             (float)(this.getWidth() - 20),

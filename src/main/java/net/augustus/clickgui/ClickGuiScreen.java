@@ -309,7 +309,30 @@ public class ClickGuiScreen extends GuiScreen {
       this.screenProgress = 0.0F;
       this.lastScreenAnimationTime = System.currentTimeMillis();
       this.activeWindow = null;
+      WindowFadeRenderer.clearAllSnapshots();
       GuiScreen.NO_TOGGLE_SCREENS.add(Minecraft.getMinecraft().currentScreen);
+   }
+
+   private void captureClosingSnapshots(int mouseX, int mouseY, float partialTicks) {
+      if (!WindowFadeRenderer.canUseSnapshots()) {
+         return;
+      }
+
+      for (ClickGuiWindow window : this.dockWindows) {
+         if (!(window instanceof MainClickGuiWindow)) {
+            continue;
+         }
+
+         boolean closing = this.closingScreen || !window.isVisible();
+         if (!closing) {
+            WindowFadeRenderer.clearSnapshot(window);
+         } else if (window.isRendered() && !WindowFadeRenderer.hasSnapshot(window)) {
+            float captureFade = window.getFadeAlpha();
+            int captureX = window.getX();
+            int captureY = window.getY();
+            WindowFadeRenderer.captureSnapshot(window, captureFade, captureX, captureY, () -> window.drawWindow(mouseX, mouseY, partialTicks));
+         }
+      }
    }
 
    @Override
@@ -320,6 +343,7 @@ public class ClickGuiScreen extends GuiScreen {
          return;
       }
 
+      this.captureClosingSnapshots(mouseX, mouseY, partialTicks);
       this.glStateSaver2.setAlpha(false);
       TextFieldComponent.anyFieldFocused = false;
       BlurShadowManager.disableGuiLayer();
@@ -328,6 +352,9 @@ public class ClickGuiScreen extends GuiScreen {
       for (ClickGuiWindow window : this.dockWindows) {
          window.updateOpenAnimation(this.closingScreen);
          anyVisible |= window.isRendered();
+         if (!window.isRendered()) {
+            WindowFadeRenderer.clearSnapshot(window);
+         }
       }
 
       if (anyVisible) {
@@ -557,6 +584,7 @@ public class ClickGuiScreen extends GuiScreen {
 
    private void finishClose() {
       this.closingScreen = false;
+      WindowFadeRenderer.clearAllSnapshots();
       this.mc.displayGuiScreen(this.parentScreen);
       if (this.mc.currentScreen == null) {
          this.mc.setIngameFocus();
@@ -566,6 +594,13 @@ public class ClickGuiScreen extends GuiScreen {
    private void drawAnimatedWindow(ClickGuiWindow window, int mouseX, int mouseY, float partialTicks) {
       if (!window.isRendered() || !window.isAnimating()) {
          window.drawWindow(mouseX, mouseY, partialTicks);
+         return;
+      }
+
+      if (window instanceof MainClickGuiWindow && WindowFadeRenderer.hasSnapshot(window)) {
+         float fadeAlpha = window.getFadeAlpha();
+         window.queueBackgroundEffects(fadeAlpha);
+         WindowFadeRenderer.renderSnapshot(window, fadeAlpha, window.getX(), window.getY());
          return;
       }
 

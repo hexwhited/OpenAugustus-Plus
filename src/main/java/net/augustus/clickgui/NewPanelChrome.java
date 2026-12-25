@@ -5,6 +5,7 @@ import java.util.Map;
 import net.augustus.ClientManagers;
 import net.augustus.modules.render.ClickGui;
 import net.augustus.render.RenderUtil;
+import net.augustus.render.WindowFadeRenderer;
 import net.augustus.utils.audio.ClientSounds;
 import net.augustus.utils.render.BlurShadowManager;
 import net.augustus.utils.render.ColorUtil;
@@ -168,9 +169,11 @@ public final class NewPanelChrome {
       ClickGui clickGui = ClientManagers.moduleManager.clickGui;
       float fadeAlpha = window.getFadeAlpha();
       boolean fadeVisible = fadeAlpha > 0.0F;
-      BlurShadowManager.enableOneShotPass(fadeVisible && clickGui.clickGui.isBlurActive(), fadeVisible && clickGui.clickGui.isShadowActive());
       int bgColor = clickGui.backgroundColor.getColorInt((byte)0);
-      BlurShadowManager.submitRenderTask(false, pass -> window.renderBackgroundPass(bgColor, clickGui, pass, fadeAlpha));
+      if (!WindowFadeRenderer.isCapturingSnapshot()) {
+         BlurShadowManager.enableOneShotPass(fadeVisible && clickGui.clickGui.isBlurActive(), fadeVisible && clickGui.clickGui.isShadowActive());
+         BlurShadowManager.submitRenderTask(false, pass -> window.renderBackgroundPass(bgColor, clickGui, pass, fadeAlpha));
+      }
       if (!window.isFullScreen() && clickGui.backgroundColor.getAlpha() > 0) {
          RenderUtil.drawResizeCornerTriangle(
             (float)(width - 20),
