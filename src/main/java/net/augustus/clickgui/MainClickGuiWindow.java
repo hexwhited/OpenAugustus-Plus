@@ -991,14 +991,79 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       return setting.isVisualOnly() || !module.isLoadFromConfig() || Augustus.getInstance().isConfigEditingEnabled();
    }
 
-   private int getNewSettingHeight(Setting setting) {
+   private int getNewSettingHeight(Setting setting, int indent) {
       if (setting instanceof SettingGroup) {
          return 42;
-      } else if (setting instanceof BooleanValue || setting instanceof DoubleValue || setting instanceof StringValue) {
+      } else if (setting instanceof StringValue) {
+         int availableWidth = Math.max(120, this.getWidth() - NEW_SIDEBAR_WIDTH - 16 - 26 - indent);
+         return this.getNewStringRowHeight((StringValue)setting, availableWidth);
+      } else if (setting instanceof BooleanValue || setting instanceof DoubleValue) {
          return NEW_ROW_HEIGHT;
       } else {
          return Math.max(NEW_ROW_HEIGHT, setting.getHeight() + 8);
       }
+   }
+
+   private int getNewStringOptionWidth(CustomFontUtil font, StringValue setting, String option) {
+      if (option == null) {
+         return 0;
+      }
+
+      String display = SettingNameManager.displayOption(setting, option);
+      return Math.max(34, (int)font.getStringWidth(display) + 18);
+   }
+
+   private boolean useNewStringWrapLayout(StringValue setting, int availableWidth) {
+      String[] options = setting.getOptions();
+      if (options == null || options.length == 0) {
+         return false;
+      }
+
+      CustomFontUtil body = FontManager.rubikGuiBody;
+      int labelWidth = (int)body.getStringWidth(setting.getDisplayName());
+      int total = 0;
+      int count = 0;
+
+      for (String option : options) {
+         if (option != null) {
+            if (count > 0) {
+               total += 6;
+            }
+
+            total += this.getNewStringOptionWidth(body, setting, option);
+            count++;
+         }
+      }
+
+      return count > 3 || total > Math.max(80, availableWidth - labelWidth - 28);
+   }
+
+   private int getNewStringRowHeight(StringValue setting, int availableWidth) {
+      if (!this.useNewStringWrapLayout(setting, availableWidth)) {
+         return NEW_ROW_HEIGHT;
+      }
+
+      String[] options = setting.getOptions();
+      CustomFontUtil body = FontManager.rubikGuiBody;
+      int contentWidth = Math.max(60, availableWidth - 4);
+      int lines = 1;
+      int x = 0;
+
+      for (String option : options) {
+         if (option == null) {
+            continue;
+         }
+
+         int width = Math.min(contentWidth, this.getNewStringOptionWidth(body, setting, option));
+         if (x > 0 && x + width > contentWidth) {
+            lines++;
+            x = 0;
+         }
+
+         x += width + 6;
+      }
+
+      return 60 + (lines - 1) * 30;
    }
 
    private void collectNewSettingRows(Module module, ArrayList rows, int indent) {
@@ -1012,7 +1077,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
                   this.collectNewGroupChildren(group, module, rows, indent + 16);
                }
             } else {
-               rows.add(new NewSettingRow(setting, indent, this.getNewSettingHeight(setting)));
+               rows.add(new NewSettingRow(setting, indent, this.getNewSettingHeight(setting, indent)));
             }
          }
       }
@@ -1030,7 +1095,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
                   this.collectNewGroupChildren(childGroup, module, rows, indent + 16);
                }
             } else {
-               rows.add(new NewSettingRow(setting, indent, this.getNewSettingHeight(setting)));
+               rows.add(new NewSettingRow(setting, indent, this.getNewSettingHeight(setting, indent)));
             }
          }
       }
@@ -1156,13 +1221,14 @@ public class MainClickGuiWindow extends ClickGuiWindow {
          this.newHitTargets.add(new NewHitTarget(HIT_DOUBLE, trackX - 8, y, right, y + row.height, doubleValue, null, trackX, trackW));
       } else if (setting instanceof StringValue) {
          StringValue stringValue = (StringValue)setting;
-         titleFont.drawString(label, labelX, textY, newColorMix(NEW_TEXT, 0xFFFFFFFF, rowHover));
          String[] options = stringValue.getOptions();
          if (options == null) {
             options = new String[0];
          }
 
-         if (options.length <= 3) {
+         int availableWidth = right - left;
+         if (!this.useNewStringWrapLayout(stringValue, availableWidth)) {
+            titleFont.drawString(label, labelX, textY, newColorMix(NEW_TEXT, 0xFFFFFFFF, rowHover));
             int pillH = 24;
             int pillY = y + (row.height - pillH) / 2;
             int gap = 6;
@@ -1196,23 +1262,39 @@ public class MainClickGuiWindow extends ClickGuiWindow {
                pillX += widths[i] + gap;
             }
          } else {
+            titleFont.drawString(label, labelX, y + (28 - (int)titleFont.getFontHeight()) / 2 + 1, newColorMix(NEW_TEXT, 0xFFFFFFFF, rowHover));
+            int chipsX = left + 2;
+            int maxRight = right - 2;
+            int contentWidth = Math.max(60, maxRight - chipsX);
             int pillH = 24;
-            int pillY = y + (row.height - pillH) / 2;
-            String selectedText = SettingNameManager.displayOption(stringValue, stringValue.getSelectedValue());
-            int arrowW = 18;
-            int valueW = Math.max(80, (int)titleFont.getStringWidth(selectedText) + 26);
-            int pillX = right - valueW;
-            boolean leftHover = newInside(pillX, pillY, pillX + arrowW, pillY + pillH, mouseX, mouseY);
-            boolean rightHover = newInside(pillX + valueW - arrowW, pillY, pillX + valueW, pillY + pillH, mouseX, mouseY);
-            float leftHoverAnim = this.animateNew(this.newHoverAnimations, "strLeft#" + System.identityHashCode(stringValue), leftHover ? 1.0F : 0.0F, 18.0F);
-            float rightHoverAnim = this.animateNew(this.newHoverAnimations, "strRight#" + System.identityHashCode(stringValue), rightHover ? 1.0F : 0.0F, 18.0F);
-            shader.drawRoundedRect2((float)pillX, (float)pillY, (float)valueW, (float)pillH, 6.0F, newColorMix(0xFF323131, 0xFF3C3A3A, rowHover));
-            titleFont.drawString("<", pillX + 6, pillY + (pillH - (int)titleFont.getFontHeight()) / 2 + 1, newColorMix(0xFF9D9A9A, 0xFFFFFFFF, leftHoverAnim));
-            titleFont.drawString(selectedText, pillX + (valueW - (int)titleFont.getStringWidth(selectedText)) / 2, pillY + (pillH - (int)titleFont.getFontHeight()) / 2 + 1, newColorMix(0xFFE6E3E3, 0xFFFFFFFF, rowHover));
-            titleFont.drawString(">", pillX + valueW - arrowW + 7, pillY + (pillH - (int)titleFont.getFontHeight()) / 2 + 1, newColorMix(0xFF9D9A9A, 0xFFFFFFFF, rightHoverAnim));
-            this.newHitTargets.add(new NewHitTarget(HIT_STRING, pillX, pillY, pillX + arrowW, pillY + pillH, stringValue, "__PREV__"));
-            this.newHitTargets.add(new NewHitTarget(HIT_STRING, pillX + arrowW, pillY, pillX + valueW - arrowW, pillY + pillH, stringValue, "__NEXT__"));
-            this.newHitTargets.add(new NewHitTarget(HIT_STRING, pillX + valueW - arrowW, pillY, pillX + valueW, pillY + pillH, stringValue, "__NEXT__"));
+            int pillY = y + 28;
+            int pillX = chipsX;
+
+            for (int i = 0; i < options.length; i++) {
+               if (options[i] == null) {
+                  continue;
+               }
+
+               String option = SettingNameManager.displayOption(stringValue, options[i]);
+               int pillW = Math.min(contentWidth, Math.max(34, (int)titleFont.getStringWidth(option) + 18));
+               if (pillX > chipsX && pillX + pillW > maxRight) {
+                  pillX = chipsX;
+                  pillY += 30;
+               }
+
+               boolean selected = options[i].equals(stringValue.getSelectedValue());
+               boolean hovered = newInside(pillX, pillY, pillX + pillW, pillY + pillH, mouseX, mouseY);
+               String animKey = "strPill#" + System.identityHashCode(stringValue) + "#" + i;
+               float hover = this.animateNew(this.newHoverAnimations, "pillHover#" + System.identityHashCode(stringValue) + "#" + i, hovered ? 1.0F : 0.0F, 18.0F);
+               float selection = this.animateNew(this.newSwitchAnimations, animKey, selected ? 1.0F : 0.0F, 16.0F);
+               int baseFill = newColorMix(0xFF323131, 0xFF444242, hover);
+               int pillFill = newColorMix(baseFill, NEW_ACCENT, selection);
+               int pillText = newColorMix(0xFFC9C6C6, 0xFFFFFFFF, selection);
+               shader.drawRoundedRect2((float)pillX, (float)pillY, (float)pillW, (float)pillH, 6.0F, pillFill);
+               titleFont.drawString(option, pillX + (pillW - (int)titleFont.getStringWidth(option)) / 2, pillY + (pillH - (int)titleFont.getFontHeight()) / 2 + 1, pillText);
+               this.newHitTargets.add(new NewHitTarget(HIT_STRING, pillX, pillY, pillX + pillW, pillY + pillH, stringValue, options[i]));
+               pillX += pillW + 6;
+            }
          }
       } else {
          setting.setRenderFont(FontManager.consolas30);
