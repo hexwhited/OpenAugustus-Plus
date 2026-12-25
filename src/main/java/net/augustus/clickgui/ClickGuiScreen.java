@@ -240,7 +240,8 @@ public class ClickGuiScreen extends GuiScreen {
       this.framebufferHeight = this.mc.getFramebuffer().framebufferHeight;
       this.centerX = (int)((float)this.framebufferWidth / 2.0F);
       this.centerY = (int)((float)this.framebufferHeight / 2.0F);
-      if (!this.isAnyVisibleWindowFullScreen()) {
+      boolean newGuiMode = ClientManagers.moduleManager.clickGui.isNewGuiMode();
+      if (!newGuiMode && !this.isAnyVisibleWindowFullScreen()) {
          float dockAlpha = ClientManagers.moduleManager.clickGui.animationFade.getValue() ? ClickGuiWindow.easeFade(this.screenProgress, !this.closingScreen) : 1.0F;
          WindowFadeRenderer.render(
             dockAlpha,
@@ -252,7 +253,11 @@ public class ClickGuiScreen extends GuiScreen {
          );
       }
 
-      if (this.activeWindow != null && this.activeWindow.isFullScreen() && this.activeWindow.isVisible()) {
+      if (newGuiMode) {
+         if (this.mainWindow.isRendered()) {
+            this.drawAnimatedWindow(this.mainWindow, n, n2, partialTicks);
+         }
+      } else if (this.activeWindow != null && this.activeWindow.isFullScreen() && this.activeWindow.isVisible()) {
          this.drawAnimatedWindow(this.activeWindow, n, n2, partialTicks);
       } else {
          for (ClickGuiWindow window : new ArrayList<>(this.windowOrder)) {
@@ -397,7 +402,10 @@ public class ClickGuiScreen extends GuiScreen {
       ScaledResolution sr = new ScaledResolution(this.mc);
       mouseX *= sr.getScaleFactor();
       mouseY *= sr.getScaleFactor();
-      ClickGuiWindow hoveredWindow = this.getTopWindowAt(mouseX, mouseY);
+      boolean newGuiMode = ClientManagers.moduleManager.clickGui.isNewGuiMode();
+      ClickGuiWindow hoveredWindow = newGuiMode
+         ? (this.isOverWindow(this.mainWindow, mouseX, mouseY) ? this.mainWindow : null)
+         : this.getTopWindowAt(mouseX, mouseY);
       if (hoveredWindow != null && hoveredWindow != this.mainWindow) {
          this.mainWindow.unfocusSearch();
       }
@@ -427,7 +435,7 @@ public class ClickGuiScreen extends GuiScreen {
          this.activeWindow.mouseClicked(n, n2, mouseButton);
       }
 
-      if (mouseButton == 0 && !this.isAnyVisibleWindowFullScreen()) {
+      if (mouseButton == 0 && !newGuiMode && !this.isAnyVisibleWindowFullScreen()) {
          int index = this.getDockButtonAt(mouseX, mouseY);
          if (index >= 0 && !this.isOverOpenWindow(mouseX, mouseY)) {
             ClickGuiWindow window = this.dockWindows[index];

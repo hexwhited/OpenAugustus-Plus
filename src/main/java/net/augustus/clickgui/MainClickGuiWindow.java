@@ -3,19 +3,28 @@ package net.augustus.clickgui;
 import net.augustus.Augustus;
 import net.augustus.ClientManagers;
 import net.augustus.config.ClipboardConfigCodec;
+import net.augustus.config.ConfigManager;
+import net.augustus.config.JsonConfigFile;
 import net.augustus.events.listeners.ClickGuiListener;
 import net.augustus.font.CustomFontUtil;
 import net.augustus.font.FontManager;
 import net.augustus.render.RenderUtil;
+import net.augustus.settings.BooleanValue;
+import net.augustus.settings.DoubleValue;
 import net.augustus.settings.Setting;
 import net.augustus.settings.SettingChangeListener;
 import net.augustus.settings.SettingVisibilityRegistry;
+import net.augustus.settings.StringValue;
 import net.augustus.settings.property.StringProperty;
 import net.augustus.ui.widgets.SmoothScrollBar;
 import net.augustus.utils.ChatUtil;
 import net.augustus.utils.audio.ClientSounds;
+import net.augustus.utils.input.KeyboardInputUtil;
+import net.augustus.utils.render.BlurShadowManager;
 import net.augustus.utils.render.ColorUtil;
+import net.augustus.utils.shader.RoundRectShader;
 import java.awt.Color;
+import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -69,6 +78,113 @@ public class MainClickGuiWindow extends ClickGuiWindow {
    private SmoothScrollBar categoryScrollBar;
    private final StringProperty selectedCategory;
    private SmoothScrollBar moduleScrollBar;
+   private static final int NEW_TOP_HEIGHT = 52;
+   private static final int NEW_SIDEBAR_WIDTH = 232;
+   private static final int NEW_MODULE_ROW_HEIGHT = 34;
+   private static final int NEW_ROW_HEIGHT = 38;
+   private static final int NEW_ACCENT = 0xFF2F90D5;
+   private static final int NEW_ACCENT_DIM = 0xB82C7FB4;
+   private static final int NEW_TEXT = 0xFFF0EEEE;
+   private static final int NEW_TEXT_DIM = 0xFFC6C3C3;
+   private static final int NEW_MUTED = 0xFF8B8888;
+   private static final int NEW_LINE = 0xFF2D2C2C;
+   private static final int NEW_SWITCH_OFF = 0xFF4A4848;
+   private static final int NEW_SWITCH_ON = NEW_ACCENT;
+   private static final int NEW_SIDEBAR_SELECTED = 0xFF383737;
+   private static final int NEW_POPUP_BG = 0xFF2A2929;
+   private static final int NEW_GOLD = 0xFFD8A444;
+   private static final int HIT_CATEGORY = 1;
+   private static final int HIT_CONFIGS_TAB = 2;
+   private static final int HIT_MODULE = 3;
+   private static final int HIT_MODULE_SWITCH = 4;
+   private static final int HIT_KEYBIND = 5;
+   private static final int HIT_MORE = 6;
+   private static final int HIT_BOOLEAN = 7;
+   private static final int HIT_GROUP = 8;
+   private static final int HIT_DOUBLE = 9;
+   private static final int HIT_STRING = 10;
+   private static final int HIT_FALLBACK = 11;
+   private static final int HIT_MENU_SHOW = 12;
+   private static final int HIT_MENU_SOUND = 13;
+   private static final int HIT_MENU_HOLD = 14;
+   private static final int HIT_MENU_LOAD = 15;
+   private static final int HIT_MENU_RESET = 16;
+   private static final int HIT_SEARCH = 17;
+   private static final int HIT_MINIMIZE = 18;
+   private static final int HIT_MAXIMIZE = 19;
+   private static final int HIT_CLOSE = 20;
+   private static final int HIT_SEARCH_CLEAR = 21;
+   private static final int HIT_CONFIG_LOAD = 22;
+   private static final int HIT_CONFIG_SAVE = 23;
+   private final ArrayList newHitTargets = new ArrayList();
+   private final ArrayList newSettingRows = new ArrayList();
+   private final SmoothScrollBar newModuleScrollBar = new SmoothScrollBar();
+   private final SmoothScrollBar newSettingsScrollBar = new SmoothScrollBar();
+   private int newModuleScrollOffset;
+   private int newSettingsScrollOffset;
+   private boolean newConfigsSelected;
+   private boolean newMoreMenuOpen;
+   private Module newMenuModule;
+   private DoubleValue newDraggingDouble;
+   private int newDraggingTrackX;
+   private int newDraggingTrackW;
+   private Setting newActiveSetting;
+   private Setting newHoverDescription;
+   private String newHoverDescriptionText = "";
+   private int newPopupX;
+   private int newPopupY;
+   private int newPopupWidth;
+   private int newPopupHeight;
+   private int newLastLocalMouseX;
+   private int newLastLocalMouseY;
+
+   private static final class NewHitTarget {
+      final int kind;
+      final int x1;
+      final int y1;
+      final int x2;
+      final int y2;
+      final int auxX;
+      final int auxW;
+      final Object target;
+      final String text;
+
+      NewHitTarget(int kind, int x1, int y1, int x2, int y2, Object target) {
+         this(kind, x1, y1, x2, y2, target, null, 0, 0);
+      }
+
+      NewHitTarget(int kind, int x1, int y1, int x2, int y2, Object target, String text) {
+         this(kind, x1, y1, x2, y2, target, text, 0, 0);
+      }
+
+      NewHitTarget(int kind, int x1, int y1, int x2, int y2, Object target, String text, int auxX, int auxW) {
+         this.kind = kind;
+         this.x1 = x1;
+         this.y1 = y1;
+         this.x2 = x2;
+         this.y2 = y2;
+         this.target = target;
+         this.text = text;
+         this.auxX = auxX;
+         this.auxW = auxW;
+      }
+
+      boolean isHovered(int mouseX, int mouseY) {
+         return mouseX >= this.x1 && mouseY >= this.y1 && mouseX < this.x2 && mouseY < this.y2;
+      }
+   }
+
+   private static final class NewSettingRow {
+      final Setting setting;
+      final int indent;
+      final int height;
+
+      NewSettingRow(Setting setting, int indent, int height) {
+         this.setting = setting;
+         this.indent = indent;
+         this.height = height;
+      }
+   }
 
    private void handleCategoryContextMenuClick(int n, int n2) {
       if (this.contextMenuCategory != null) {
@@ -135,6 +251,11 @@ public class MainClickGuiWindow extends ClickGuiWindow {
             } else if (module instanceof EntityRotationModule) {
                ((EntityRotationModule)module).initVisibilityConditions();
             }
+         }
+
+         if (ClientManagers.moduleManager.clickGui.isNewGuiMode()) {
+            this.drawNewGuiWindow(n, n2, f);
+            return;
          }
 
          super.drawWindow(n, n2, f);
@@ -339,6 +460,721 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       }
    }
 
+   private static boolean newInside(int x1, int y1, int x2, int y2, int mouseX, int mouseY) {
+      return mouseX >= x1 && mouseY >= y1 && mouseX < x2 && mouseY < y2;
+   }
+
+   private static String prettyCategory(String name) {
+      if (name == null || name.isEmpty()) {
+         return "";
+      }
+
+      return name.charAt(0) + name.substring(1).toLowerCase(Locale.ROOT);
+   }
+
+   private int getNewSearchWidth() {
+      return 214;
+   }
+
+   private int getNewSearchHeight() {
+      return 34;
+   }
+
+   private int getNewSearchY() {
+      return 9;
+   }
+
+   private int getNewSearchX() {
+      return this.getWidth() - 116 - this.getNewSearchWidth();
+   }
+
+   private void drawNewGuiWindow(int mouseX, int mouseY, float partialTicks) {
+      ScaledResolution sr = new ScaledResolution(mc);
+      int scale = sr.getScaleFactor();
+      int scaledMouseX = mouseX * scale;
+      int scaledMouseY = mouseY * scale;
+      if (this.mouseDragging && !this.isFullScreen()) {
+         if (this.draggingTitleBar) {
+            this.setX(scaledMouseX - (this.dragStartMouseX - this.dragStartWindowX));
+            this.setY(scaledMouseY - (this.dragStartMouseY - this.dragStartWindowY));
+            this.setWindowX(this.getX());
+            this.setWindowY(this.getRawY());
+         }
+
+         if (this.resizing) {
+            this.setWidth(Math.max(700, scaledMouseX - this.getX()));
+            this.setHeight(Math.max(420, scaledMouseY - this.getY()));
+         }
+      }
+
+      int localMouseX = scaledMouseX - this.getX();
+      int localMouseY = scaledMouseY - this.getY();
+      this.newLastLocalMouseX = localMouseX;
+      this.newLastLocalMouseY = localMouseY;
+      GL11.glPushMatrix();
+      GL11.glScaled(1.0 / (double)scale, 1.0 / (double)scale, 1.0);
+      GL11.glTranslatef((float)this.getX(), (float)this.getY(), 0.0F);
+      ClickGui clickGui = ClientManagers.moduleManager.clickGui;
+      float fadeAlpha = this.getFadeAlpha();
+      boolean fadeVisible = fadeAlpha > 0.0F;
+      BlurShadowManager.enableOneShotPass(fadeVisible && clickGui.clickGui.isBlurActive(), fadeVisible && clickGui.clickGui.isShadowActive());
+      int backgroundColor = clickGui.backgroundColor.getColorInt((byte)0);
+      BlurShadowManager.submitRenderTask(false, pass -> this.renderBackgroundPass(backgroundColor, clickGui, pass, fadeAlpha));
+      if (!this.isFullScreen() && clickGui.backgroundColor.getAlpha() > 0) {
+         RenderUtil.drawResizeCornerTriangle(
+            (float)(this.getWidth() - 20),
+            (float)(this.getHeight() - 20),
+            (float)this.getWidth(),
+            (float)this.getHeight(),
+            this.frameRadius(),
+            (byte)1,
+            ColorUtil.applyAlphaMask(clickGui.headerColor.getColorInt((byte)0), 80)
+         );
+      }
+
+      if (!this.isFullScreen() && clickGui.outline.getValue()) {
+         RoundRectShader.getInstance().drawRoundedOutline2(0.5F, 0.5F, (float)this.getWidth() - 1.0F, (float)this.getHeight() - 1.0F, this.frameRadius(), 1.0F, 0x35FFFFFF);
+      }
+
+      this.newHitTargets.clear();
+      this.newSettingRows.clear();
+      this.newHoverDescription = null;
+      this.newHoverDescriptionText = "";
+      this.drawNewTopBar(localMouseX, localMouseY);
+      this.drawNewSidebar(localMouseX, localMouseY);
+      this.drawNewMainPanel(localMouseX, localMouseY);
+      if (this.newMoreMenuOpen) {
+         this.drawNewMoreMenu(localMouseX, localMouseY);
+      }
+
+      if (this.newHoverDescription != null && !this.newHoverDescriptionText.isEmpty()) {
+         this.drawNewTooltip(this.newHoverDescriptionText, localMouseX + 14, localMouseY + 16);
+      }
+
+      GL11.glPopMatrix();
+   }
+
+   private void drawNewTopBar(int mouseX, int mouseY) {
+      int width = this.getWidth();
+      CustomFontUtil body = FontManager.rubikGuiBody;
+      RoundRectShader shader = RoundRectShader.getInstance();
+      shader.drawRoundedRect2(18.0F, 10.0F, 32.0F, 32.0F, 16.0F, NEW_ACCENT);
+      String logoText = "A";
+      float logoWidth = FontManager.rubikGuiTitle.getStringWidth(logoText);
+      FontManager.rubikGuiTitle.drawString(logoText, 18.0F + (32.0F - logoWidth) / 2.0F, 13.0F, 0xFFFFFFFF);
+      ArrayList tabs = this.categoryTabs;
+      int count = tabs.size() + 1;
+      String[] labels = new String[count];
+      int[] widths = new int[count];
+      int totalWidth = 0;
+
+      for (int i = 0; i < tabs.size(); i++) {
+         CategoryTabButton tab = (CategoryTabButton)tabs.get(i);
+         labels[i] = prettyCategory(tab.getCategorys().name());
+         widths[i] = Math.max(28, (int)body.getStringWidth(labels[i]) + 22);
+         totalWidth += widths[i];
+      }
+
+      labels[count - 1] = "Configs";
+      widths[count - 1] = Math.max(28, (int)body.getStringWidth(labels[count - 1]) + 22);
+      totalWidth += widths[count - 1];
+      int startX = 60;
+      int searchX = this.getNewSearchX();
+      int available = searchX - 18 - startX;
+      int gap = count > 1 ? (available - totalWidth) / (count - 1) : 0;
+      gap = Math.max(5, Math.min(24, gap));
+      if (available < totalWidth + gap * (count - 1)) {
+         gap = 4;
+      }
+
+      int x = startX;
+
+      for (int i = 0; i < count; i++) {
+         boolean configsTab = i == count - 1;
+         boolean active = configsTab ? this.newConfigsSelected : !this.newConfigsSelected && ((CategoryTabButton)tabs.get(i)) == this.selectedCategory2;
+         boolean hovered = newInside(x, 11, x + widths[i], 41, mouseX, mouseY);
+         if (active) {
+            shader.drawRoundedRect2((float)x, 12.0F, (float)widths[i], 28.0F, 7.0F, NEW_ACCENT_DIM);
+         } else if (hovered) {
+            shader.drawRoundedRect2((float)x, 12.0F, (float)widths[i], 28.0F, 7.0F, 0x18FFFFFF);
+         }
+
+         int color = active ? 0xFFFFFFFF : (hovered ? 0xFFFFFFFF : 0xFFD3D0D0);
+         int textX = x + (widths[i] - (int)body.getStringWidth(labels[i])) / 2;
+         int textY = 12 + (28 - (int)body.getFontHeight()) / 2 + 1;
+         body.drawString(labels[i], textX, textY, color);
+         if (configsTab) {
+            this.newHitTargets.add(new NewHitTarget(HIT_CONFIGS_TAB, x, 11, x + widths[i], 41, null));
+         } else {
+            this.newHitTargets.add(new NewHitTarget(HIT_CATEGORY, x, 11, x + widths[i], 41, tabs.get(i)));
+         }
+
+         x += widths[i] + gap;
+      }
+
+      int searchY = this.getNewSearchY();
+      int searchH = this.getNewSearchHeight();
+      boolean searchHovered = newInside(searchX, searchY, searchX + this.getNewSearchWidth(), searchY + searchH, mouseX, mouseY);
+      shader.drawRoundedRect2((float)searchX, (float)searchY, (float)this.getNewSearchWidth(), (float)searchH, 8.0F, 0xFF191818);
+      int searchBorder = this.searchField.isFocused() ? 0xFF3E83AE : (searchHovered ? 0xFF3A3939 : 0xFF2D2C2C);
+      shader.drawRoundedOutline2((float)searchX, (float)searchY, (float)this.getNewSearchWidth(), (float)searchH, 8.0F, 1.0F, searchBorder);
+      int iconCx = searchX + 18;
+      int iconCy = searchY + searchH / 2;
+      shader.drawRoundedOutline2((float)(iconCx - 5), (float)(iconCy - 5), 10.0F, 10.0F, 5.0F, 1.3F, 0xFF8B8888);
+      RenderUtil.drawLine2(iconCx + 3, iconCy + 3, iconCx + 7, iconCy + 7, 1.4F, 0xFF8B8888);
+      this.searchField.drawNew(
+         searchX,
+         searchY,
+         this.getNewSearchWidth(),
+         searchH,
+         this.getX(),
+         this.getY(),
+         body,
+         0xFFD7D4D4,
+         "Search modules & settings",
+         searchHovered,
+         "",
+         30
+      );
+      this.newHitTargets.add(new NewHitTarget(HIT_SEARCH, searchX, searchY, searchX + this.getNewSearchWidth(), searchY + searchH, null));
+      if (!this.searchField.getText().isEmpty()) {
+         this.newHitTargets.add(
+            new NewHitTarget(HIT_SEARCH_CLEAR, searchX + this.getNewSearchWidth() - 26, searchY, searchX + this.getNewSearchWidth(), searchY + searchH, null)
+         );
+      }
+
+      int closeCx = width - 26;
+      int maxCx = width - 58;
+      int minCx = width - 90;
+      int controlCy = 26;
+      int[] centers = new int[]{minCx, maxCx, closeCx};
+      int[] kinds = new int[]{HIT_MINIMIZE, HIT_MAXIMIZE, HIT_CLOSE};
+
+      for (int i = 0; i < 3; i++) {
+         int cx = centers[i];
+         boolean hovered = newInside(cx - 15, 11, cx + 15, 41, mouseX, mouseY);
+         if (hovered) {
+            shader.drawRoundedRect2((float)(cx - 15), 11.0F, 30.0F, 30.0F, 6.0F, 0x1CFFFFFF);
+         }
+
+         int color = hovered ? 0xFFFFFFFF : 0xFFB5B2B2;
+         if (i == 0) {
+            RenderUtil.drawLine2(cx - 6, controlCy, cx + 6, controlCy, 1.5F, color);
+         } else if (i == 1) {
+            shader.drawRoundedOutline2((float)(cx - 5), (float)(controlCy - 5), 10.0F, 10.0F, 1.5F, 1.2F, color);
+         } else {
+            RenderUtil.drawLine2(cx - 5, controlCy - 5, cx + 5, controlCy + 5, 1.5F, color);
+            RenderUtil.drawLine2(cx + 5, controlCy - 5, cx - 5, controlCy + 5, 1.5F, color);
+         }
+
+         this.newHitTargets.add(new NewHitTarget(kinds[i], cx - 15, 11, cx + 15, 41, null));
+      }
+   }
+
+   private void drawNewSidebar(int mouseX, int mouseY) {
+      int width = this.getWidth();
+      int height = this.getHeight();
+      RoundRectShader.getInstance().drawRoundedRect2((float)NEW_SIDEBAR_WIDTH - 1.0F, (float)NEW_TOP_HEIGHT, 1.0F, (float)(height - NEW_TOP_HEIGHT), 0.0F, NEW_LINE);
+      if (this.newConfigsSelected) {
+         FontManager.rubikGuiSmall.drawString("Configuration", 24.0, 72.0, NEW_MUTED);
+         return;
+      }
+
+      List<Module> visibleModules = this.getVisibleModules();
+      int listTop = 62;
+      int listBottom = height - 12;
+      int contentHeight = visibleModules.size() * NEW_MODULE_ROW_HEIGHT;
+      this.newModuleScrollOffset = this.newModuleScrollBar.updateScrollOffset(
+         contentHeight, listTop, listBottom, this.newModuleScrollOffset, 6, listTop, 216, listBottom - listTop, mouseX, mouseY
+      );
+      GL11.glEnable(GL11.GL_SCISSOR_TEST);
+      RenderUtil.scissorRectScaled((float)this.getX(), (float)(this.getY() + listTop), (float)(this.getX() + NEW_SIDEBAR_WIDTH - 6), (float)(this.getY() + listBottom), 1.0);
+      CustomFontUtil body = FontManager.rubikGuiBody;
+      RoundRectShader shader = RoundRectShader.getInstance();
+      int rowY = listTop + this.newModuleScrollOffset;
+
+      for (Module module : visibleModules) {
+         if (!module.isHiddenInGui()) {
+            int rowTop = rowY + 1;
+            if (rowY + NEW_MODULE_ROW_HEIGHT >= listTop && rowY <= listBottom) {
+               boolean selected = module == this.selectedModule;
+               boolean hovered = newInside(12, rowTop, 220, rowTop + 32, mouseX, mouseY);
+               if (selected) {
+                  shader.drawRoundedRect2(12.0F, (float)rowTop, 208.0F, 32.0F, 7.0F, NEW_SIDEBAR_SELECTED);
+                  shader.drawRoundedRect2(13.0F, (float)(rowTop + 7), 3.0F, 18.0F, 1.5F, NEW_ACCENT);
+               } else if (hovered) {
+                  shader.drawRoundedRect2(12.0F, (float)rowTop, 208.0F, 32.0F, 7.0F, 0x16FFFFFF);
+               }
+
+               int textColor;
+               if (module.isToggled()) {
+                  textColor = selected ? 0xFF48A6E0 : NEW_ACCENT;
+               } else {
+                  textColor = selected ? NEW_TEXT : (hovered ? 0xFFFFFFFF : NEW_TEXT_DIM);
+               }
+
+               int textY = rowTop + (32 - (int)body.getFontHeight()) / 2 + 1;
+               body.drawString(module.getName2(), 27, textY, textColor);
+               if (module.isToggled()) {
+                  shader.drawRoundedRect2(200.0F, (float)(rowTop + 14), 5.0F, 5.0F, 2.5F, NEW_ACCENT);
+               }
+
+               if (rowTop >= listTop && rowTop + 32 <= listBottom) {
+                  this.newHitTargets.add(new NewHitTarget(HIT_MODULE, 12, rowTop, 220, rowTop + 32, module));
+               }
+            }
+
+            rowY += NEW_MODULE_ROW_HEIGHT;
+         }
+      }
+
+      GL11.glDisable(GL11.GL_SCISSOR_TEST);
+      if (visibleModules.isEmpty()) {
+         FontManager.rubikGuiSmall.drawString("No module found", 24.0, 76.0, NEW_MUTED);
+      }
+
+      this.newModuleScrollBar.drawVerticalBar(222, listTop, 226, listBottom, listTop - this.newModuleScrollOffset, contentHeight, 0xFF5C5A5A);
+   }
+
+   private void drawNewMainPanel(int mouseX, int mouseY) {
+      int width = this.getWidth();
+      int height = this.getHeight();
+      int contentX = NEW_SIDEBAR_WIDTH + 16;
+      int contentRight = width - 26;
+      if (this.newConfigsSelected) {
+         this.drawNewConfigsPanel(mouseX, mouseY, contentX, contentRight);
+         return;
+      }
+
+      Module module = this.selectedModule;
+      if (module == null) {
+         return;
+      }
+
+      FontManager.rubikGuiTitle.drawString(module.getName2(), contentX, 60.0, NEW_TEXT);
+      if (module.getDescription() != null && !module.getDescription().isEmpty()) {
+         FontManager.rubikGuiSmall.drawString(module.getDescription(), contentX, 86.0, NEW_MUTED);
+      }
+
+      int switchW = 42;
+      int switchH = 22;
+      int switchX = contentRight - switchW;
+      int switchY = 62;
+      boolean switchHovered = newInside(switchX - 4, switchY - 4, switchX + switchW + 4, switchY + switchH + 4, mouseX, mouseY);
+      this.drawNewSwitch(switchX, switchY, switchW, switchH, module.isToggled(), switchHovered);
+      this.newHitTargets.add(new NewHitTarget(HIT_MODULE_SWITCH, switchX - 4, switchY - 4, switchX + switchW + 4, switchY + switchH + 4, module));
+      int moreCx = switchX - 24;
+      boolean moreHovered = newInside(moreCx - 14, 58, moreCx + 14, 88, mouseX, mouseY);
+      int moreColor = moreHovered || this.newMoreMenuOpen ? 0xFFFFFFFF : 0xFF9D9A9A;
+      RoundRectShader shader = RoundRectShader.getInstance();
+
+      for (int i = -1; i <= 1; i++) {
+         shader.drawRoundedRect2((float)(moreCx + i * 7 - 1.5F), 71.5F, 3.0F, 3.0F, 1.5F, moreColor);
+      }
+
+      this.newHitTargets.add(new NewHitTarget(HIT_MORE, moreCx - 15, 58, moreCx + 15, 88, module));
+      String keyText = module.isBindingKey() ? "..." : KeyboardInputUtil.getKeyDisplayName(module.getKeyCode());
+      CustomFontUtil body = FontManager.rubikGuiBody;
+      int keyW = Math.max(32, (int)body.getStringWidth(keyText) + 16);
+      int keyBoxX = moreCx - 20 - keyW;
+      int keyBoxY = 61;
+      int keyBoxH = 24;
+      int keyLabelW = (int)body.getStringWidth("Key");
+      int keyLabelX = keyBoxX - 8 - keyLabelW;
+      body.drawString("Key", keyLabelX, keyBoxY + (keyBoxH - (int)body.getFontHeight()) / 2 + 1, NEW_MUTED);
+      shader.drawRoundedRect2((float)keyBoxX, (float)keyBoxY, (float)keyW, (float)keyBoxH, 6.0F, 0xFF181717);
+      shader.drawRoundedOutline2((float)keyBoxX, (float)keyBoxY, (float)keyW, (float)keyBoxH, 6.0F, 1.0F, 0xFF373535);
+      body.drawString(keyText, keyBoxX + (keyW - (int)body.getStringWidth(keyText)) / 2, keyBoxY + (keyBoxH - (int)body.getFontHeight()) / 2 + 1, 0xFFE3E0E0);
+      this.newHitTargets.add(new NewHitTarget(HIT_KEYBIND, keyLabelX - 4, 58, keyBoxX + keyW + 4, 88, module));
+      shader.drawRoundedRect2((float)contentX, 124.0F, (float)(contentRight - contentX), 1.0F, 0.0F, NEW_LINE);
+      this.newSettingRows.clear();
+      this.collectNewSettingRows(module, this.newSettingRows, 0);
+      int rowsTop = 138;
+      int rowsBottom = height - 14;
+      int contentHeight = 0;
+
+      for (Object object : this.newSettingRows) {
+         contentHeight += ((NewSettingRow)object).height;
+      }
+
+      this.newSettingsScrollOffset = this.newSettingsScrollBar.updateScrollOffset(
+         contentHeight, rowsTop, rowsBottom, this.newSettingsScrollOffset, contentX - 6, rowsTop, contentRight - contentX + 12, rowsBottom - rowsTop, mouseX, mouseY
+      );
+      GL11.glEnable(GL11.GL_SCISSOR_TEST);
+      RenderUtil.scissorRectScaled(
+         (float)(this.getX() + contentX - 8), (float)(this.getY() + rowsTop), (float)(this.getX() + contentRight + 10), (float)(this.getY() + rowsBottom), 1.0
+      );
+      int rowY = rowsTop + 4 + this.newSettingsScrollOffset;
+
+      for (Object object2 : this.newSettingRows) {
+         NewSettingRow row = (NewSettingRow)object2;
+         if (rowY + row.height >= rowsTop - 2 && rowY <= rowsBottom + 2) {
+            this.drawNewSettingRow(row, contentX + row.indent, contentRight, rowY, mouseX, mouseY);
+         }
+
+         rowY += row.height;
+      }
+
+      GL11.glDisable(GL11.GL_SCISSOR_TEST);
+      if (this.newSettingRows.isEmpty()) {
+         FontManager.rubikGuiSmall.drawString("No settings", contentX + 2, rowsTop + 10, NEW_MUTED);
+      }
+
+      this.newSettingsScrollBar.drawVerticalBar(width - 18, rowsTop, width - 14, rowsBottom, rowsTop - this.newSettingsScrollOffset, contentHeight, 0xFF5C5A5A);
+   }
+
+   private boolean isNewSettingVisible(Setting setting, Module module) {
+      setting.setCachedVisible(setting.isVisible());
+      if (!setting.isVisible() || !setting.isCachedVisible()) {
+         return false;
+      }
+
+      return setting.isVisualOnly() || !module.isLoadFromConfig() || Augustus.getInstance().isConfigEditingEnabled();
+   }
+
+   private int getNewSettingHeight(Setting setting) {
+      if (setting instanceof SettingGroup) {
+         return 42;
+      } else if (setting instanceof BooleanValue || setting instanceof DoubleValue || setting instanceof StringValue) {
+         return NEW_ROW_HEIGHT;
+      } else {
+         return Math.max(NEW_ROW_HEIGHT, setting.getHeight() + 8);
+      }
+   }
+
+   private void collectNewSettingRows(Module module, ArrayList rows, int indent) {
+      for (Object object : module.getSettings()) {
+         Setting setting = (Setting)object;
+         if (this.isNewSettingVisible(setting, module)) {
+            if (setting instanceof SettingGroup) {
+               SettingGroup group = (SettingGroup)setting;
+               rows.add(new NewSettingRow(group, indent, 42));
+               if (group.isExpanded()) {
+                  this.collectNewGroupChildren(group, module, rows, indent + 16);
+               }
+            } else {
+               rows.add(new NewSettingRow(setting, indent, this.getNewSettingHeight(setting)));
+            }
+         }
+      }
+   }
+
+   private void collectNewGroupChildren(SettingGroup group, Module module, ArrayList rows, int indent) {
+      for (Object object : group.getChildren()) {
+         Setting setting = (Setting)object;
+         setting.setCachedVisible(setting.isVisible());
+         if (setting.isVisible() && setting.isCachedVisible() && (setting.isVisualOnly() || !module.isLoadFromConfig() || Augustus.getInstance().isConfigEditingEnabled())) {
+            if (setting instanceof SettingGroup) {
+               SettingGroup childGroup = (SettingGroup)setting;
+               rows.add(new NewSettingRow(childGroup, indent, 42));
+               if (childGroup.isExpanded()) {
+                  this.collectNewGroupChildren(childGroup, module, rows, indent + 16);
+               }
+            } else {
+               rows.add(new NewSettingRow(setting, indent, this.getNewSettingHeight(setting)));
+            }
+         }
+      }
+   }
+
+   private void drawNewSwitch(int x, int y, int width, int height, boolean on, boolean hovered) {
+      int trackColor = on ? NEW_SWITCH_ON : (hovered ? 0xFF565454 : NEW_SWITCH_OFF);
+      RoundRectShader.getInstance().drawRoundedRect2((float)x, (float)y, (float)width, (float)height, height / 2.0F, trackColor);
+      float knob = height - 6.0F;
+      float knobX = on ? (float)x + (float)width - knob - 3.0F : (float)x + 3.0F;
+      RoundRectShader.getInstance().drawRoundedRect2(knobX, (float)y + 3.0F, knob, knob, knob / 2.0F, 0xFFF4F2F2);
+   }
+
+   private void drawNewInfoIcon(int x, int y) {
+      RoundRectShader.getInstance().drawRoundedOutline2((float)x, (float)y, 12.0F, 12.0F, 6.0F, 1.1F, 0xFF7A7777);
+      FontManager.rubikGuiSmall.drawString("i", x + 5.0, y + 1.0, 0xFF8D8A8A);
+   }
+
+   private void drawNewSettingRow(NewSettingRow row, int left, int right, int y, int mouseX, int mouseY) {
+      Setting setting = row.setting;
+      CustomFontUtil body = FontManager.rubikGuiBody;
+      RoundRectShader shader = RoundRectShader.getInstance();
+      if (setting instanceof SettingGroup) {
+         SettingGroup group = (SettingGroup)setting;
+         boolean hovered = newInside(left, y, right, y + row.height - 4, mouseX, mouseY);
+         int color = hovered ? 0xFFE7B65B : NEW_GOLD;
+         int arrowCx = left + 4;
+         int arrowCy = y + row.height / 2 - 2;
+         if (group.isExpanded()) {
+            RenderUtil.drawLine2(arrowCx - 3, arrowCy - 2, arrowCx, arrowCy + 2, 1.4F, color);
+            RenderUtil.drawLine2(arrowCx, arrowCy + 2, arrowCx + 3, arrowCy - 2, 1.4F, color);
+         } else {
+            RenderUtil.drawLine2(arrowCx - 2, arrowCy - 3, arrowCx + 2, arrowCy, 1.4F, color);
+            RenderUtil.drawLine2(arrowCx + 2, arrowCy, arrowCx - 2, arrowCy + 3, 1.4F, color);
+         }
+
+         String label = group.getDisplayName();
+         int labelX = left + 14;
+         int labelY = y + (row.height - 4 - (int)FontManager.rubikGuiBold.getFontHeight()) / 2 + 1;
+         FontManager.rubikGuiBold.drawString(label, labelX, labelY, color);
+         int lineStart = labelX + (int)FontManager.rubikGuiBold.getStringWidth(label) + 10;
+         if (lineStart < right - 4) {
+            shader.drawRoundedRect2((float)lineStart, (float)(arrowCy), (float)(right - lineStart), 1.0F, 0.0F, 0x28FFFFFF);
+         }
+
+         if (group.hasDescription() && newInside(labelX, y, labelX + (int)FontManager.rubikGuiBold.getStringWidth(label), y + row.height - 4, mouseX, mouseY)) {
+            this.newHoverDescription = group;
+            this.newHoverDescriptionText = group.getDescription();
+         }
+
+         this.newHitTargets.add(new NewHitTarget(HIT_GROUP, left, y, right, y + row.height - 4, group));
+         return;
+      }
+
+      CustomFontUtil titleFont = body;
+      String label = setting.getDisplayName();
+      int labelX = left + 2;
+      int textY = y + (row.height - (int)titleFont.getFontHeight()) / 2 + 1;
+      if (setting instanceof BooleanValue) {
+         BooleanValue booleanValue = (BooleanValue)setting;
+         boolean hovered = newInside(left, y, right, y + row.height, mouseX, mouseY);
+         titleFont.drawString(label, labelX, textY, hovered ? 0xFFFFFFFF : NEW_TEXT);
+         int infoX = labelX + (int)titleFont.getStringWidth(label) + 10;
+         if (booleanValue.hasDescription()) {
+            this.drawNewInfoIcon(infoX, y + (row.height - 12) / 2);
+            if (newInside(infoX, y + (row.height - 12) / 2, infoX + 12, y + (row.height - 12) / 2 + 12, mouseX, mouseY)) {
+               this.newHoverDescription = booleanValue;
+               this.newHoverDescriptionText = booleanValue.getDescription();
+            }
+         }
+
+         int switchW = 42;
+         int switchX = right - switchW;
+         int switchY = y + (row.height - 22) / 2;
+         this.drawNewSwitch(switchX, switchY, switchW, 22, booleanValue.getValue(), newInside(switchX - 4, switchY - 4, switchX + switchW + 4, switchY + 26, mouseX, mouseY));
+         this.newHitTargets.add(new NewHitTarget(HIT_BOOLEAN, left, y, right, y + row.height, booleanValue));
+      } else if (setting instanceof DoubleValue) {
+         DoubleValue doubleValue = (DoubleValue)setting;
+         boolean hovered = newInside(left, y, right, y + row.height, mouseX, mouseY);
+         titleFont.drawString(label, labelX, textY, hovered ? 0xFFFFFFFF : NEW_TEXT);
+         int decimalPlaces = doubleValue.getDecimalPlaces();
+         double value = doubleValue.getValue();
+         String valueText = decimalPlaces <= 0 ? String.valueOf(Math.round(value)) : String.format(Locale.ROOT, "%." + decimalPlaces + "f", value);
+         int valueW = (int)titleFont.getStringWidth(valueText);
+         titleFont.drawString(valueText, right - valueW, textY, 0xFFBAB7B7);
+         int trackW = 150;
+         int trackX = right - 80 - trackW;
+         int trackY = y + row.height / 2 - 2;
+         double minValue = doubleValue.getMinValue();
+         double maxValue = doubleValue.getMaxValue();
+         float ratio = maxValue > minValue ? (float)((value - minValue) / (maxValue - minValue)) : 0.0F;
+         ratio = Math.max(0.0F, Math.min(1.0F, ratio));
+         shader.drawRoundedRect2((float)trackX, (float)trackY, (float)trackW, 4.0F, 2.0F, 0xFF3D3B3B);
+         if (ratio > 0.0F) {
+            shader.drawRoundedRect2((float)trackX, (float)trackY, (float)Math.max(2.0F, trackW * ratio), 4.0F, 2.0F, NEW_ACCENT);
+         }
+
+         float knobX = trackX + trackW * ratio - 4.5F;
+         shader.drawRoundedRect2(knobX, (float)(trackY - 3), 9.0F, 9.0F, 4.5F, hovered ? 0xFFFFFFFF : 0xFFE6E3E3);
+         this.newHitTargets.add(new NewHitTarget(HIT_DOUBLE, trackX - 8, y, right, y + row.height, doubleValue, null, trackX, trackW));
+      } else if (setting instanceof StringValue) {
+         StringValue stringValue = (StringValue)setting;
+         titleFont.drawString(label, labelX, textY, newInside(left, y, right, y + row.height, mouseX, mouseY) ? 0xFFFFFFFF : NEW_TEXT);
+         String[] options = stringValue.getOptions();
+         if (options == null) {
+            options = new String[0];
+         }
+
+         if (options.length <= 3) {
+            int pillH = 24;
+            int pillY = y + (row.height - pillH) / 2;
+            int gap = 6;
+            int total = 0;
+            int[] widths = new int[options.length];
+
+            for (int i = 0; i < options.length; i++) {
+               String option = SettingNameManager.displayOption(stringValue, options[i]);
+               widths[i] = Math.max(34, (int)titleFont.getStringWidth(option) + 18);
+               total += widths[i];
+            }
+
+            if (options.length > 1) {
+               total += gap * (options.length - 1);
+            }
+
+            int pillX = right - total;
+            for (int i = 0; i < options.length; i++) {
+               String option = SettingNameManager.displayOption(stringValue, options[i]);
+               boolean selected = options[i].equals(stringValue.getSelectedValue());
+               boolean hovered = newInside(pillX, pillY, pillX + widths[i], pillY + pillH, mouseX, mouseY);
+               shader.drawRoundedRect2((float)pillX, (float)pillY, (float)widths[i], (float)pillH, 6.0F, selected ? NEW_ACCENT : (hovered ? 0xFF444242 : 0xFF323131));
+               titleFont.drawString(option, pillX + (widths[i] - (int)titleFont.getStringWidth(option)) / 2, pillY + (pillH - (int)titleFont.getFontHeight()) / 2 + 1, selected ? 0xFFFFFFFF : 0xFFC9C6C6);
+               this.newHitTargets.add(new NewHitTarget(HIT_STRING, pillX, pillY, pillX + widths[i], pillY + pillH, stringValue, options[i]));
+               pillX += widths[i] + gap;
+            }
+         } else {
+            int pillH = 24;
+            int pillY = y + (row.height - pillH) / 2;
+            String selectedText = SettingNameManager.displayOption(stringValue, stringValue.getSelectedValue());
+            int arrowW = 18;
+            int valueW = Math.max(80, (int)titleFont.getStringWidth(selectedText) + 26);
+            int pillX = right - valueW;
+            boolean leftHover = newInside(pillX, pillY, pillX + arrowW, pillY + pillH, mouseX, mouseY);
+            boolean rightHover = newInside(pillX + valueW - arrowW, pillY, pillX + valueW, pillY + pillH, mouseX, mouseY);
+            shader.drawRoundedRect2((float)pillX, (float)pillY, (float)valueW, (float)pillH, 6.0F, 0xFF323131);
+            titleFont.drawString("<", pillX + 6, pillY + (pillH - (int)titleFont.getFontHeight()) / 2 + 1, leftHover ? 0xFFFFFFFF : 0xFF9D9A9A);
+            titleFont.drawString(selectedText, pillX + (valueW - (int)titleFont.getStringWidth(selectedText)) / 2, pillY + (pillH - (int)titleFont.getFontHeight()) / 2 + 1, 0xFFE6E3E3);
+            titleFont.drawString(">", pillX + valueW - arrowW + 7, pillY + (pillH - (int)titleFont.getFontHeight()) / 2 + 1, rightHover ? 0xFFFFFFFF : 0xFF9D9A9A);
+            this.newHitTargets.add(new NewHitTarget(HIT_STRING, pillX, pillY, pillX + arrowW, pillY + pillH, stringValue, "__PREV__"));
+            this.newHitTargets.add(new NewHitTarget(HIT_STRING, pillX + arrowW, pillY, pillX + valueW - arrowW, pillY + pillH, stringValue, "__NEXT__"));
+            this.newHitTargets.add(new NewHitTarget(HIT_STRING, pillX + valueW - arrowW, pillY, pillX + valueW, pillY + pillH, stringValue, "__NEXT__"));
+         }
+      } else {
+         setting.setRenderFont(FontManager.consolas30);
+         setting.render(mouseX, mouseY, left, y + 4, right - left, row.height, FontManager.consolas30, true);
+         this.newHitTargets.add(new NewHitTarget(HIT_FALLBACK, left, y, right, y + row.height, setting));
+      }
+
+      shader.drawRoundedRect2((float)left, (float)(y + row.height - 1), (float)(right - left), 1.0F, 0.0F, NEW_LINE);
+   }
+
+   private void drawNewConfigsPanel(int mouseX, int mouseY, int contentX, int contentRight) {
+      FontManager.rubikGuiTitle.drawString("Configs", contentX, 60.0, NEW_TEXT);
+      FontManager.rubikGuiSmall.drawString("Local client configuration files", contentX, 86.0, NEW_MUTED);
+      RoundRectShader.getInstance().drawRoundedRect2((float)contentX, 124.0F, (float)(contentRight - contentX), 1.0F, 0.0F, NEW_LINE);
+      CustomFontUtil body = FontManager.rubikGuiBody;
+      RoundRectShader shader = RoundRectShader.getInstance();
+      int y = 142;
+      int rowH = 42;
+
+      for (Object object : ConfigManager.CONFIG_FILES) {
+         JsonConfigFile configFile = (JsonConfigFile)object;
+         if (y + rowH > this.getHeight() - 16) {
+            break;
+         }
+
+         String path = configFile.getFilePath();
+         String name = path == null ? "config" : new File(path).getName();
+         shader.drawRoundedRect2((float)contentX, (float)y, (float)(contentRight - contentX), 36.0F, 8.0F, 0xFF282727);
+         body.drawString(name, contentX + 16, y + (36 - (int)body.getFontHeight()) / 2 + 1, NEW_TEXT);
+         int loadW = 60;
+         int saveW = 60;
+         int saveX = contentRight - 12 - saveW;
+         int loadX = saveX - 8 - loadW;
+         boolean loadHovered = newInside(loadX, y + 5, loadX + loadW, y + 31, mouseX, mouseY);
+         boolean saveHovered = newInside(saveX, y + 5, saveX + saveW, y + 31, mouseX, mouseY);
+         shader.drawRoundedRect2((float)loadX, (float)y + 5.0F, (float)loadW, 26.0F, 6.0F, loadHovered ? 0xFF454343 : 0xFF343232);
+         shader.drawRoundedRect2((float)saveX, (float)y + 5.0F, (float)saveW, 26.0F, 6.0F, saveHovered ? 0xFF45A2DB : NEW_ACCENT);
+         FontManager.rubikGuiSmall.drawString("Load", loadX + (loadW - (int)FontManager.rubikGuiSmall.getStringWidth("Load")) / 2, y + 11, 0xFFE0DDDD);
+         FontManager.rubikGuiSmall.drawString("Save", saveX + (saveW - (int)FontManager.rubikGuiSmall.getStringWidth("Save")) / 2, y + 11, 0xFFFFFFFF);
+         this.newHitTargets.add(new NewHitTarget(HIT_CONFIG_LOAD, loadX, y + 5, loadX + loadW, y + 31, configFile));
+         this.newHitTargets.add(new NewHitTarget(HIT_CONFIG_SAVE, saveX, y + 5, saveX + saveW, y + 31, configFile));
+         y += rowH + 6;
+      }
+   }
+
+   private void drawNewMoreMenu(int mouseX, int mouseY) {
+      Module module = this.newMenuModule == null ? this.selectedModule : this.newMenuModule;
+      if (module == null) {
+         this.newMoreMenuOpen = false;
+         return;
+      }
+
+      int width = 222;
+      int rowH = 32;
+      int rows = 5;
+      int height = rows * rowH + 12;
+      int right = this.getWidth() - 26;
+      int x = Math.max(NEW_SIDEBAR_WIDTH + 10, right - width);
+      int y = 102;
+      this.newPopupX = x;
+      this.newPopupY = y;
+      this.newPopupWidth = width;
+      this.newPopupHeight = height;
+      RoundRectShader shader = RoundRectShader.getInstance();
+      shader.drawRoundedRect2((float)x, (float)y, (float)width, (float)height, 10.0F, 0xF52A2929);
+      shader.drawRoundedOutline2((float)x, (float)y, (float)width, (float)height, 10.0F, 1.0F, 0xFF464343);
+      CustomFontUtil body = FontManager.rubikGuiBody;
+      String[] labels = new String[]{"Show in ArrayList", "Toggle Sound", "Key Hold Mode", "Load from Config", "Reset Module"};
+      boolean[] values = new boolean[]{module.isShownInArrayList(), module.isToggleSoundEnabled(), module.isKeyHoldMode(), module.isLoadFromConfig(), false};
+      int[] kinds = new int[]{HIT_MENU_SHOW, HIT_MENU_SOUND, HIT_MENU_HOLD, HIT_MENU_LOAD, HIT_MENU_RESET};
+      int rowY = y + 6;
+
+      for (int i = 0; i < rows; i++) {
+         boolean hovered = newInside(x + 6, rowY, x + width - 6, rowY + rowH, mouseX, mouseY);
+         if (hovered) {
+            shader.drawRoundedRect2((float)(x + 6), (float)(rowY + 2), (float)(width - 12), 28.0F, 6.0F, 0x14FFFFFF);
+         }
+
+         int textColor = i == rows - 1 ? NEW_GOLD : NEW_TEXT;
+         body.drawString(labels[i], x + 16, rowY + (rowH - (int)body.getFontHeight()) / 2 + 1, textColor);
+         if (i < rows - 1) {
+            this.drawNewSwitch(x + width - 16 - 38, rowY + 6, 38, 20, values[i], hovered);
+         }
+
+         this.newHitTargets.add(new NewHitTarget(kinds[i], x + 6, rowY, x + width - 6, rowY + rowH, module));
+         rowY += rowH;
+      }
+   }
+
+   private void drawNewTooltip(String text, int x, int y) {
+      CustomFontUtil font = FontManager.rubikGuiSmall;
+      int maxWidth = 250;
+      ArrayList lines = new ArrayList();
+      String[] words = text.split(" ");
+      StringBuilder current = new StringBuilder();
+
+      for (String word : words) {
+         String candidate = current.length() == 0 ? word : current + " " + word;
+         if (font.getStringWidth(candidate) <= (float)maxWidth || current.length() == 0) {
+            if (font.getStringWidth(candidate) > (float)maxWidth && current.length() == 0) {
+               String rest = word;
+
+               while (!rest.isEmpty()) {
+                  int cut = rest.length();
+
+                  while (cut > 1 && font.getStringWidth(rest.substring(0, cut)) > (float)maxWidth) {
+                     cut--;
+                  }
+
+                  lines.add(rest.substring(0, cut));
+                  rest = rest.substring(cut);
+               }
+
+               current = new StringBuilder();
+            } else {
+               current = new StringBuilder(candidate);
+            }
+         } else {
+            lines.add(current.toString());
+            current = new StringBuilder(word);
+         }
+      }
+
+      if (current.length() > 0) {
+         lines.add(current.toString());
+      }
+
+      if (lines.isEmpty()) {
+         return;
+      }
+
+      int lineHeight = (int)font.getFontHeight() + 3;
+      float widest = 0.0F;
+
+      for (Object object : lines) {
+         widest = Math.max(widest, font.getStringWidth((String)object));
+      }
+
+      int boxW = (int)widest + 16;
+      int boxH = lines.size() * lineHeight + 12;
+      int boxX = Math.max(8, Math.min(x, this.getWidth() - boxW - 8));
+      int boxY = Math.max(8, Math.min(y, this.getHeight() - boxH - 8));
+      RoundRectShader.getInstance().drawRoundedRect2((float)boxX, (float)boxY, (float)boxW, (float)boxH, 6.0F, 0xF01A1919);
+      RoundRectShader.getInstance().drawRoundedOutline2((float)boxX, (float)boxY, (float)boxW, (float)boxH, 6.0F, 1.0F, 0xFF3D3B3B);
+      int textY = boxY + 6;
+
+      for (Object object2 : lines) {
+         font.drawString((String)object2, boxX + 8, textY, 0xFFDAD7D7);
+         textY += lineHeight;
+      }
+   }
+
    public void updatePanel() {
 
       while (!PENDING_SETTING_LISTENERS.isEmpty()) {
@@ -401,6 +1237,21 @@ public class MainClickGuiWindow extends ClickGuiWindow {
 
    @Override
    public void keyTyped(char typedChar, int keyCode) throws IOException {
+      if (ClientManagers.moduleManager.clickGui.isNewGuiMode()) {
+         if (this.selectedModule != null) {
+            if (this.selectedModule.isBindingKey()) {
+               this.selectedModule.handleSettingsKeyTyped(typedChar, keyCode);
+            }
+
+            if (this.newActiveSetting != null) {
+               this.newActiveSetting.keyTyped(typedChar, keyCode);
+            }
+         }
+
+         ClickGuiListener.onClickGui3();
+         return;
+      }
+
       super.keyTyped(typedChar, keyCode);
       this.settingsPanel.keyTyped(typedChar, keyCode);
       ClickGuiListener.onClickGui3();
@@ -411,6 +1262,12 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       this.contextMenuModule = null;
       this.contextMenuCategory = null;
       this.searchField.setFocused(false);
+      this.newMoreMenuOpen = false;
+      this.newMenuModule = null;
+      this.newDraggingDouble = null;
+      this.newActiveSetting = null;
+      this.newConfigsSelected = false;
+      this.newSettingsScrollOffset = 0;
       this.clearSearch();
    }
 
@@ -426,6 +1283,20 @@ public class MainClickGuiWindow extends ClickGuiWindow {
    public void mouseClickMove(int mouseX, int mouseY, int clickedMouseButton, long timeSinceLastClick) {
       super.mouseClickMove(mouseX, mouseY, clickedMouseButton, timeSinceLastClick);
       ScaledResolution sr = new ScaledResolution(mc);
+      if (ClientManagers.moduleManager.clickGui.isNewGuiMode()) {
+         int localX = mouseX * sr.getScaleFactor() - this.getX();
+         int localY = mouseY * sr.getScaleFactor() - this.getY();
+         if (this.newDraggingDouble != null) {
+            this.applyNewDoubleFromMouse(this.newDraggingDouble, this.newDraggingTrackX, this.newDraggingTrackW, localX);
+         }
+
+         if (this.newActiveSetting != null) {
+            this.newActiveSetting.mouseClickMove(localX, localY, clickedMouseButton, timeSinceLastClick);
+         }
+
+         return;
+      }
+
       GL11.glPushMatrix();
       GL11.glScaled(1.0 / (double)sr.getScaleFactor(), 1.0 / (double)sr.getScaleFactor(), 1.0);
       mouseX *= sr.getScaleFactor();
@@ -502,6 +1373,8 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       this.lastSearchText = "";
       this.moduleScrollOffset = 0;
       this.moduleScrollBar.resetPendingScroll();
+      this.newModuleScrollOffset = 0;
+      this.newModuleScrollBar.resetPendingScroll();
    }
 
    private static boolean isSubsequence(String query, String value) {
@@ -664,6 +1537,8 @@ public class MainClickGuiWindow extends ClickGuiWindow {
          this.lastSearchText = after;
          this.moduleScrollOffset = 0;
          this.moduleScrollBar.resetPendingScroll();
+         this.newModuleScrollOffset = 0;
+         this.newModuleScrollBar.resetPendingScroll();
       }
    }
 
@@ -723,8 +1598,24 @@ public class MainClickGuiWindow extends ClickGuiWindow {
 
    @Override
    public void mouseReleased(int mouseX, int mouseY, int state) {
-      super.mouseReleased(mouseX, mouseY, state);
       ScaledResolution sr = new ScaledResolution(mc);
+      if (ClientManagers.moduleManager.clickGui.isNewGuiMode()) {
+         int localX = mouseX * sr.getScaleFactor() - this.getX();
+         int localY = mouseY * sr.getScaleFactor() - this.getY();
+         this.newDraggingDouble = null;
+         if (this.newActiveSetting != null) {
+            this.newActiveSetting.mouseReleased(localX, localY, state);
+            this.newActiveSetting = null;
+         }
+
+         this.newModuleScrollBar.mouseReleased(localX, localY, state);
+         this.newSettingsScrollBar.mouseReleased(localX, localY, state);
+         this.releaseWindowDrag();
+         ClickGuiListener.onClickGui3();
+         return;
+      }
+
+      super.mouseReleased(mouseX, mouseY, state);
       GL11.glPushMatrix();
       GL11.glScaled(1.0 / (double)sr.getScaleFactor(), 1.0 / (double)sr.getScaleFactor(), 1.0);
       mouseX *= sr.getScaleFactor();
@@ -780,9 +1671,369 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       return this.selectedCategory2;
    }
 
+   private NewHitTarget findNewHitTarget(int mouseX, int mouseY) {
+      for (int i = this.newHitTargets.size() - 1; i >= 0; i--) {
+         NewHitTarget hit = (NewHitTarget)this.newHitTargets.get(i);
+         if (hit.isHovered(mouseX, mouseY)) {
+            return hit;
+         }
+      }
+
+      return null;
+   }
+
+   private void applyNewDoubleFromMouse(DoubleValue setting, int trackX, int trackW, int mouseX) {
+      if (trackW <= 0) {
+         return;
+      }
+
+      double ratio = (double)(mouseX - trackX) / (double)trackW;
+      ratio = Math.max(0.0, Math.min(1.0, ratio));
+      double rawValue = setting.getMinValue() + ratio * (setting.getMaxValue() - setting.getMinValue());
+      double scale = Math.pow(10.0, setting.getDecimalPlaces());
+      double value = Math.round(rawValue * scale) / scale;
+      value = Math.max(setting.getMinValue(), Math.min(setting.getMaxValue(), value));
+      if (Math.abs(value - setting.getValue()) > 1.0E-9) {
+         setting.setValue(value);
+         setting.notifyValueChanged();
+         setting.notifyUserChanged();
+      }
+   }
+
+   private void cycleNewStringValue(StringValue setting, int direction) {
+      String[] options = setting.getOptions();
+      if (options == null || options.length == 0) {
+         return;
+      }
+
+      int index = setting.getSelectedIndex();
+      if (index < 0) {
+         index = 0;
+      }
+
+      index = (index + direction) % options.length;
+      if (index < 0) {
+         index += options.length;
+      }
+
+      String next = options[index];
+      if (!next.equals(setting.getSelectedValue())) {
+         setting.notifyUserChanged();
+         setting.setSelectedValue(next);
+         ClientSounds.playSound(ClientSounds.AUGUSTUS_TEXTURE);
+      }
+   }
+
+   private void toggleNewMaximize() {
+      if (this.isFullScreen()) {
+         this.setWidth(this.getWindowWidth());
+         this.setHeight(this.getWindowHeight());
+         this.setX(this.getWindowX());
+         this.setY(this.getWindowY());
+      } else {
+         this.saveWindowedLayout();
+         this.setWidth(mc.getFramebuffer().framebufferWidth);
+         this.setHeight(mc.getFramebuffer().framebufferHeight);
+         this.setX((byte)0);
+         this.setY((byte)0);
+      }
+
+      this.setFullScreen(!this.isFullScreen());
+      this.newModuleScrollOffset = 0;
+      this.newSettingsScrollOffset = 0;
+      this.newModuleScrollBar.resetPendingScroll();
+      this.newSettingsScrollBar.resetPendingScroll();
+      ClientSounds.playSound(ClientSounds.AUGUSTUS_TEXTURE);
+   }
+
+   private boolean handleNewClick(int localX, int localY, int button) throws IOException {
+      NewHitTarget hit = this.findNewHitTarget(localX, localY);
+      if (this.newMoreMenuOpen) {
+         boolean popupHit = hit != null && (hit.kind == HIT_MENU_SHOW || hit.kind == HIT_MENU_SOUND || hit.kind == HIT_MENU_HOLD || hit.kind == HIT_MENU_LOAD || hit.kind == HIT_MENU_RESET);
+         if (hit != null && hit.kind == HIT_MORE) {
+            this.newMoreMenuOpen = false;
+            return true;
+         }
+
+         if (!popupHit) {
+            this.newMoreMenuOpen = false;
+            return true;
+         }
+      }
+
+      if (hit == null) {
+         this.searchField.setFocused(false);
+         this.newModuleScrollBar.mouseClicked(localX, localY, button);
+         this.newSettingsScrollBar.mouseClicked(localX, localY, button);
+         return false;
+      }
+
+      if (hit.kind != HIT_SEARCH && hit.kind != HIT_SEARCH_CLEAR) {
+         this.searchField.setFocused(false);
+      }
+
+      switch (hit.kind) {
+         case HIT_CATEGORY:
+            if (button == 0) {
+               CategoryTabButton tab = (CategoryTabButton)hit.target;
+               boolean wasSearching = this.isSearching();
+               this.searchField.setText("");
+               this.lastSearchText = "";
+               this.newConfigsSelected = false;
+               this.selectedCategory2 = tab;
+               this.newModuleScrollOffset = 0;
+               this.newSettingsScrollOffset = 0;
+               this.newModuleScrollBar.resetPendingScroll();
+               this.newSettingsScrollBar.resetPendingScroll();
+               this.newMoreMenuOpen = false;
+               List<Module> modules = tab.getModules();
+               Module first = null;
+
+               for (Module candidate : modules) {
+                  if (!candidate.isHiddenInGui()) {
+                     first = candidate;
+                     break;
+                  }
+               }
+
+               if (first != null) {
+                  this.selectedModule = first;
+               }
+
+               ClientSounds.playSound(ClientSounds.AUGUSTUS_TEXTURE);
+            }
+
+            return true;
+         case HIT_CONFIGS_TAB:
+            if (button == 0) {
+               this.searchField.setText("");
+               this.lastSearchText = "";
+               this.newConfigsSelected = true;
+               this.newModuleScrollOffset = 0;
+               this.newSettingsScrollOffset = 0;
+               this.newModuleScrollBar.resetPendingScroll();
+               this.newSettingsScrollBar.resetPendingScroll();
+               this.newMoreMenuOpen = false;
+               ClientSounds.playSound(ClientSounds.AUGUSTUS_TEXTURE);
+            }
+
+            return true;
+         case HIT_SEARCH:
+            if (button == 0) {
+               if (this.selectedModule != null) {
+                  this.selectedModule.setBindingKey(false);
+               }
+
+               this.searchField.mouseClicked(
+                  this.getNewSearchX() + 30,
+                  this.getNewSearchY(),
+                  this.getNewSearchWidth() - 30 - 18,
+                  this.getNewSearchHeight(),
+                  localX,
+                  localY,
+                  button,
+                  FontManager.rubikGuiBody
+               );
+            }
+
+            return true;
+         case HIT_SEARCH_CLEAR:
+            if (button == 0) {
+               this.clearSearch();
+               this.searchField.setFocused(true);
+               ClientSounds.playSound(ClientSounds.AUGUSTUS_TEXTURE);
+            }
+
+            return true;
+         case HIT_MODULE:
+            Module module = (Module)hit.target;
+            if (button == 1) {
+               module.toggle();
+               ClientSounds.playSound(ClientSounds.AUGUSTUS_TEXTURE);
+            } else if (button == 0 && this.selectedModule != module) {
+               this.selectedModule = module;
+               this.newSettingsScrollOffset = 0;
+               this.newSettingsScrollBar.resetPendingScroll();
+               this.newMoreMenuOpen = false;
+               this.newActiveSetting = null;
+               ClientSounds.playSound(ClientSounds.AUGUSTUS_TEXTURE);
+            }
+
+            return true;
+         case HIT_MODULE_SWITCH:
+            if (button == 0) {
+               ((Module)hit.target).toggle();
+               ClientSounds.playSound(ClientSounds.AUGUSTUS_TEXTURE);
+            }
+
+            return true;
+         case HIT_KEYBIND:
+            if (button == 0) {
+               ((Module)hit.target).setBindingKey(true);
+               ClientSounds.playSound(ClientSounds.AUGUSTUS_TEXTURE);
+            }
+
+            return true;
+         case HIT_MORE:
+            if (button == 0) {
+               this.newMoreMenuOpen = !this.newMoreMenuOpen;
+               this.newMenuModule = this.selectedModule;
+               ClientSounds.playSound(ClientSounds.AUGUSTUS_TEXTURE);
+            }
+
+            return true;
+         case HIT_BOOLEAN:
+            if (button == 0) {
+               BooleanValue booleanValue = (BooleanValue)hit.target;
+               booleanValue.setValue(!booleanValue.getValue());
+               ClientSounds.playSound(ClientSounds.AUGUSTUS_TEXTURE);
+            }
+
+            return true;
+         case HIT_GROUP:
+            if (button == 0) {
+               SettingGroup group = (SettingGroup)hit.target;
+               group.setExpanded(!group.isExpanded());
+               ClientSounds.playSound(ClientSounds.AUGUSTUS_TEXTURE);
+            }
+
+            return true;
+         case HIT_DOUBLE:
+            if (button == 0) {
+               DoubleValue doubleValue = (DoubleValue)hit.target;
+               this.newDraggingDouble = doubleValue;
+               this.newDraggingTrackX = hit.auxX;
+               this.newDraggingTrackW = hit.auxW;
+               this.applyNewDoubleFromMouse(doubleValue, hit.auxX, hit.auxW, localX);
+               ClientSounds.playSound(ClientSounds.AUGUSTUS_TEXTURE);
+            }
+
+            return true;
+         case HIT_STRING:
+            if (button == 0) {
+               StringValue stringValue = (StringValue)hit.target;
+               if ("__PREV__".equals(hit.text)) {
+                  this.cycleNewStringValue(stringValue, -1);
+               } else if ("__NEXT__".equals(hit.text)) {
+                  this.cycleNewStringValue(stringValue, 1);
+               } else if (!hit.text.equals(stringValue.getSelectedValue())) {
+                  stringValue.notifyUserChanged();
+                  stringValue.setSelectedValue(hit.text);
+                  ClientSounds.playSound(ClientSounds.AUGUSTUS_TEXTURE);
+               }
+            }
+
+            return true;
+         case HIT_FALLBACK:
+            Setting fallback = (Setting)hit.target;
+            this.newActiveSetting = fallback;
+            fallback.mouseClicked(localX, localY, button);
+            return true;
+         case HIT_MENU_SHOW:
+            if (this.newMenuModule != null) {
+               this.newMenuModule.setShowInArrayList(!this.newMenuModule.isShownInArrayList());
+               ClientSounds.playSound(ClientSounds.AUGUSTUS_TEXTURE);
+            }
+
+            return true;
+         case HIT_MENU_SOUND:
+            if (this.newMenuModule != null) {
+               this.newMenuModule.setToggleSoundEnabled(!this.newMenuModule.isToggleSoundEnabled());
+               ClientSounds.playSound(ClientSounds.AUGUSTUS_TEXTURE);
+            }
+
+            return true;
+         case HIT_MENU_HOLD:
+            if (this.newMenuModule != null) {
+               this.newMenuModule.setKeyHoldMode(!this.newMenuModule.isKeyHoldMode());
+               ClientSounds.playSound(ClientSounds.AUGUSTUS_TEXTURE);
+            }
+
+            return true;
+         case HIT_MENU_LOAD:
+            if (this.newMenuModule != null) {
+               this.newMenuModule.setLoadFromConfig(!this.newMenuModule.isLoadFromConfig());
+               ClientSounds.playSound(ClientSounds.AUGUSTUS_TEXTURE);
+            }
+
+            return true;
+         case HIT_MENU_RESET:
+            if (this.newMenuModule != null) {
+               for (Setting setting : (Iterable<Setting>)(this.newMenuModule.getSettings())) {
+                  setting.resetToDefault();
+               }
+
+               this.newMoreMenuOpen = false;
+               ClientSounds.playSound(ClientSounds.AUGUSTUS_TEXTURE);
+            }
+
+            return true;
+         case HIT_MINIMIZE:
+            this.closeWindow();
+            this.closed = true;
+            ClientSounds.playSound(ClientSounds.AUGUSTUS_TEXTURE);
+            return true;
+         case HIT_MAXIMIZE:
+            this.toggleNewMaximize();
+            return true;
+         case HIT_CLOSE:
+            this.closeWindow();
+            this.closed = true;
+            ClientSounds.playSound(ClientSounds.AUGUSTUS_TEXTURE);
+            return true;
+         case HIT_CONFIG_LOAD:
+            if (button == 0) {
+               JsonConfigFile configFile = (JsonConfigFile)hit.target;
+               configFile.load();
+               ClientSounds.playSound(ClientSounds.AUGUSTUS_TEXTURE);
+            }
+
+            return true;
+         case HIT_CONFIG_SAVE:
+            if (button == 0) {
+               JsonConfigFile configFile = (JsonConfigFile)hit.target;
+               configFile.save();
+               ClientSounds.playSound(ClientSounds.AUGUSTUS_TEXTURE);
+            }
+
+            return true;
+         default:
+            return false;
+      }
+   }
+
    @Override
    public void mouseClicked(int mouseX, int mouseY, int mouseButton) throws IOException {
       if (this.isVisible()) {
+         if (ClientManagers.moduleManager.clickGui.isNewGuiMode()) {
+            ScaledResolution sr = new ScaledResolution(mc);
+            int scaledMouseX = mouseX * sr.getScaleFactor();
+            int scaledMouseY = mouseY * sr.getScaleFactor();
+            int localX = scaledMouseX - this.getX();
+            int localY = scaledMouseY - this.getY();
+            this.dragStartMouseX = scaledMouseX;
+            this.dragStartMouseY = scaledMouseY;
+            this.dragStartWindowX = this.getX();
+            this.dragStartWindowY = this.getRawY();
+            this.draggingTitleBar = false;
+            this.resizing = false;
+            this.mouseDragging = false;
+            if (!this.isFullScreen() && localX >= this.getWidth() - 20 && localY >= this.getHeight() - 20 && localX < this.getWidth() && localY < this.getHeight()) {
+               this.resizing = true;
+               return;
+            }
+
+            if (this.handleNewClick(localX, localY, mouseButton)) {
+               return;
+            }
+
+            if (!this.isFullScreen() && localX >= 0 && localX < this.getWidth() && localY >= 0 && localY < NEW_TOP_HEIGHT) {
+               this.draggingTitleBar = true;
+            }
+
+            return;
+         }
+
          super.mouseClicked(mouseX, mouseY, mouseButton);
          ScaledResolution sr = new ScaledResolution(mc);
          GL11.glPushMatrix();
