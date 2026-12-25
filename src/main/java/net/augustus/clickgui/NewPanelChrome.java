@@ -5,7 +5,6 @@ import java.util.Map;
 import net.augustus.ClientManagers;
 import net.augustus.modules.render.ClickGui;
 import net.augustus.render.RenderUtil;
-import net.augustus.ui.UiIconResources;
 import net.augustus.utils.audio.ClientSounds;
 import net.augustus.utils.render.BlurShadowManager;
 import net.augustus.utils.render.ColorUtil;
@@ -14,7 +13,6 @@ import net.augustus.font.FontManager;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.ScaledResolution;
 import net.minecraft.client.renderer.GlStateManager;
-import net.minecraft.util.ResourceLocation;
 import org.lwjgl.opengl.GL11;
 
 public final class NewPanelChrome {
@@ -30,8 +28,7 @@ public final class NewPanelChrome {
    public static final int INPUT_BG = 0xFF191818;
    public static final int GOLD = 0xFFD8A444;
    public static final int RED = 0xFFE05A5A;
-   private static final ResourceLocation LOGO = new ResourceLocation("augustus", "pictures/logo.png");
-   private static final Map<Object, Float> ANIMATIONS = new HashMap<>();
+      private static final Map<Object, Float> ANIMATIONS = new HashMap<>();
    private static long lastFrameNanos;
    private static float frameDelta = 0.016F;
 
@@ -190,8 +187,7 @@ public final class NewPanelChrome {
          RoundRectShader.getInstance().drawRoundedOutline2(0.5F, 0.5F, (float)width - 1.0F, (float)height - 1.0F, radius, 1.0F, 0x35FFFFFF);
       }
 
-      UiIconResources.drawIcon(LOGO, 18, 10, 32, 32, 1.0);
-      FontManager.rubikGuiBold.drawString(title, 58, (HEADER_HEIGHT - (int)FontManager.rubikGuiBold.getFontHeight()) / 2 + 1, TEXT);
+      FontManager.rubikGuiBold.drawString(title, 22, (HEADER_HEIGHT - (int)FontManager.rubikGuiBold.getFontHeight()) / 2 + 1, TEXT);
       RoundRectShader.getInstance().drawRoundedRect2(0.0F, (float)HEADER_HEIGHT, (float)width, 1.0F, 0.0F, LINE);
       clickGuiControls(window, width, localMouseX, localMouseY);
       body.render(localMouseX, localMouseY);
