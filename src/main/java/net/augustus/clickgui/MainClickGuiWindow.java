@@ -632,7 +632,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       RoundRectShader shader = RoundRectShader.getInstance();
       UiIconResources.drawIcon(NEW_CLIENT_LOGO, 18, 10, 32, 32, 1.0);
       ArrayList tabs = this.categoryTabs;
-      int count = tabs.size() + 1;
+      int count = tabs.size();
       String[] labels = new String[count];
       int[] widths = new int[count];
       int totalWidth = 0;
@@ -644,9 +644,6 @@ public class MainClickGuiWindow extends ClickGuiWindow {
          totalWidth += widths[i];
       }
 
-      labels[count - 1] = "Configs";
-      widths[count - 1] = Math.max(28, (int)body.getStringWidth(labels[count - 1]) + 22);
-      totalWidth += widths[count - 1];
       int startX = 60;
       int searchX = this.getNewSearchX();
       int available = searchX - 18 - startX;
@@ -662,8 +659,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
 
       for (int i = 0; i < count; i++) {
          tabX[i] = x;
-         boolean configsTab = i == count - 1;
-         boolean active = configsTab ? this.newConfigsSelected : !this.newConfigsSelected && ((CategoryTabButton)tabs.get(i)) == this.selectedCategory2;
+         boolean active = ((CategoryTabButton)tabs.get(i)) == this.selectedCategory2;
          if (active) {
             activeIndex = i;
          }
@@ -694,11 +690,10 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       }
 
       if (activeIndex >= 0 && this.newTabIndicatorAlpha > 0.01F) {
-         shader.drawRoundedRect2(this.newTabIndicatorX, 12.0F, this.newTabIndicatorW, 28.0F, 7.0F, newWithAlpha(NEW_ACCENT_DIM, this.newTabIndicatorAlpha));
+         shader.drawRoundedRect2(this.newTabIndicatorX, 12.0F, this.newTabIndicatorW, 28.0F, 7.0F, newWithAlpha(0xFF263C4A, this.newTabIndicatorAlpha));
       }
 
       for (int i = 0; i < count; i++) {
-         boolean configsTab = i == count - 1;
          boolean active = i == activeIndex;
          int tabLeft = tabX[i];
          boolean hovered = newInside(tabLeft, 11, tabLeft + widths[i], 41, mouseX, mouseY);
@@ -707,15 +702,11 @@ public class MainClickGuiWindow extends ClickGuiWindow {
             shader.drawRoundedRect2((float)tabLeft, 12.0F, (float)widths[i], 28.0F, 7.0F, newWithAlpha(0x18FFFFFF, hover));
          }
 
-         int color = active ? 0xFFFFFFFF : newColorMix(0xFFD3D0D0, 0xFFFFFFFF, hover);
+         int color = active ? newColorMix(0xFF52A9E3, 0xFF86C8F3, hover) : newColorMix(0xFFD3D0D0, 0xFFFFFFFF, hover);
          int textX = tabLeft + (widths[i] - (int)body.getStringWidth(labels[i])) / 2;
          int textY = 12 + (28 - (int)body.getFontHeight()) / 2 + 1;
          body.drawString(labels[i], textX, textY, color);
-         if (configsTab) {
-            this.newHitTargets.add(new NewHitTarget(HIT_CONFIGS_TAB, tabLeft, 11, tabLeft + widths[i], 41, null));
-         } else {
-            this.newHitTargets.add(new NewHitTarget(HIT_CATEGORY, tabLeft, 11, tabLeft + widths[i], 41, tabs.get(i)));
-         }
+         this.newHitTargets.add(new NewHitTarget(HIT_CATEGORY, tabLeft, 11, tabLeft + widths[i], 41, tabs.get(i)));
       }
 
       int searchY = this.getNewSearchY();
