@@ -16,6 +16,7 @@ import net.augustus.settings.SettingChangeListener;
 import net.augustus.settings.SettingVisibilityRegistry;
 import net.augustus.settings.StringValue;
 import net.augustus.settings.property.StringProperty;
+import net.augustus.ui.UiIconResources;
 import net.augustus.ui.widgets.SmoothScrollBar;
 import net.augustus.utils.ChatUtil;
 import net.augustus.utils.audio.ClientSounds;
@@ -27,7 +28,9 @@ import java.awt.Color;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Locale;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -44,6 +47,7 @@ import net.augustus.settings.SettingGroup;
 import net.augustus.settings.SettingNameManager;
 import net.augustus.utils.TimeHelper;
 import net.minecraft.client.gui.ScaledResolution;
+import net.minecraft.util.ResourceLocation;
 import org.lwjgl.opengl.GL11;
 
 public class MainClickGuiWindow extends ClickGuiWindow {
@@ -137,6 +141,66 @@ public class MainClickGuiWindow extends ClickGuiWindow {
    private int newPopupHeight;
    private int newLastLocalMouseX;
    private int newLastLocalMouseY;
+   private static final ResourceLocation NEW_CLIENT_LOGO = new ResourceLocation("augustus", "pictures/logo.png");
+   private final HashMap newSwitchAnimations = new HashMap();
+   private final HashMap newHoverAnimations = new HashMap();
+   private long newLastFrameNanos;
+   private float newFrameDelta = 0.016F;
+   private float newTabIndicatorX = Float.NaN;
+   private float newTabIndicatorW = 0.0F;
+   private float newTabIndicatorAlpha = 0.0F;
+   private float newSelectedRowY = Float.NaN;
+   private float newSelectedRowAlpha = 0.0F;
+   private float newPanelProgress = 1.0F;
+   private int newPanelVersion;
+   private int newLastPanelVersion = -1;
+   private float newPopupProgress = 0.0F;
+
+   private float animateNew(Map map, Object key, float target, float speed) {
+      Float previous = (Float)map.get(key);
+      float current = previous == null ? target : previous;
+      float factor = (float)(1.0 - Math.exp(-(double)(speed * this.newFrameDelta)));
+      current += (target - current) * factor;
+      if (Math.abs(current - target) < 0.0015F) {
+         current = target;
+      }
+
+      map.put(key, current);
+      return current;
+   }
+
+   private static float newClamp01(float value) {
+      return Math.max(0.0F, Math.min(1.0F, value));
+   }
+
+   private static float newEaseOutCubic(float value) {
+      value = newClamp01(value);
+      float inverted = 1.0F - value;
+      return 1.0F - inverted * inverted * inverted;
+   }
+
+   private static int newColorMix(int from, int to, float amount) {
+      amount = newClamp01(amount);
+      int fromA = from >>> 24 & 0xFF;
+      int fromR = from >> 16 & 0xFF;
+      int fromG = from >> 8 & 0xFF;
+      int fromB = from & 0xFF;
+      int toA = to >>> 24 & 0xFF;
+      int toR = to >> 16 & 0xFF;
+      int toG = to >> 8 & 0xFF;
+      int toB = to & 0xFF;
+      int a = Math.round((float)fromA + (float)(toA - fromA) * amount);
+      int r = Math.round((float)fromR + (float)(toR - fromR) * amount);
+      int g = Math.round((float)fromG + (float)(toG - fromG) * amount);
+      int b = Math.round((float)fromB + (float)(toB - fromB) * amount);
+      return (a & 0xFF) << 24 | (r & 0xFF) << 16 | (g & 0xFF) << 8 | b & 0xFF;
+   }
+
+   private static int newWithAlpha(int color, float alpha) {
+      int a = color >>> 24 & 0xFF;
+      int newAlpha = Math.max(0, Math.min(255, Math.round((float)a * newClamp01(alpha))));
+      return newAlpha << 24 | color & 0xFFFFFF;
+   }
 
    private static final class NewHitTarget {
       final int kind;
@@ -489,6 +553,14 @@ public class MainClickGuiWindow extends ClickGuiWindow {
    }
 
    private void drawNewGuiWindow(int mouseX, int mouseY, float partialTicks) {
+      long now = System.nanoTime();
+      if (this.newLastFrameNanos == 0L) {
+         this.newFrameDelta = 0.016F;
+      } else {
+         this.newFrameDelta = Math.max(0.004F, Math.min(0.05F, (float)(now - this.newLastFrameNanos) / 1.0E9F));
+      }
+
+      this.newLastFrameNanos = now;
       ScaledResolution sr = new ScaledResolution(mc);
       int scale = sr.getScaleFactor();
       int scaledMouseX = mouseX * scale;
@@ -558,10 +630,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       int width = this.getWidth();
       CustomFontUtil body = FontManager.rubikGuiBody;
       RoundRectShader shader = RoundRectShader.getInstance();
-      shader.drawRoundedRect2(18.0F, 10.0F, 32.0F, 32.0F, 16.0F, NEW_ACCENT);
-      String logoText = "A";
-      float logoWidth = FontManager.rubikGuiTitle.getStringWidth(logoText);
-      FontManager.rubikGuiTitle.drawString(logoText, 18.0F + (32.0F - logoWidth) / 2.0F, 13.0F, 0xFFFFFFFF);
+      UiIconResources.drawIcon(NEW_CLIENT_LOGO, 18, 10, 32, 32, 1.0);
       ArrayList tabs = this.categoryTabs;
       int count = tabs.size() + 1;
       String[] labels = new String[count];
@@ -587,41 +656,82 @@ public class MainClickGuiWindow extends ClickGuiWindow {
          gap = 4;
       }
 
+      int[] tabX = new int[count];
+      int activeIndex = -1;
       int x = startX;
 
       for (int i = 0; i < count; i++) {
+         tabX[i] = x;
          boolean configsTab = i == count - 1;
          boolean active = configsTab ? this.newConfigsSelected : !this.newConfigsSelected && ((CategoryTabButton)tabs.get(i)) == this.selectedCategory2;
-         boolean hovered = newInside(x, 11, x + widths[i], 41, mouseX, mouseY);
          if (active) {
-            shader.drawRoundedRect2((float)x, 12.0F, (float)widths[i], 28.0F, 7.0F, NEW_ACCENT_DIM);
-         } else if (hovered) {
-            shader.drawRoundedRect2((float)x, 12.0F, (float)widths[i], 28.0F, 7.0F, 0x18FFFFFF);
-         }
-
-         int color = active ? 0xFFFFFFFF : (hovered ? 0xFFFFFFFF : 0xFFD3D0D0);
-         int textX = x + (widths[i] - (int)body.getStringWidth(labels[i])) / 2;
-         int textY = 12 + (28 - (int)body.getFontHeight()) / 2 + 1;
-         body.drawString(labels[i], textX, textY, color);
-         if (configsTab) {
-            this.newHitTargets.add(new NewHitTarget(HIT_CONFIGS_TAB, x, 11, x + widths[i], 41, null));
-         } else {
-            this.newHitTargets.add(new NewHitTarget(HIT_CATEGORY, x, 11, x + widths[i], 41, tabs.get(i)));
+            activeIndex = i;
          }
 
          x += widths[i] + gap;
       }
 
+      float targetIndicatorX = activeIndex >= 0 ? (float)tabX[activeIndex] : 0.0F;
+      float targetIndicatorW = activeIndex >= 0 ? (float)widths[activeIndex] : 0.0F;
+      if (Float.isNaN(this.newTabIndicatorX)) {
+         this.newTabIndicatorX = targetIndicatorX;
+         this.newTabIndicatorW = targetIndicatorW;
+         this.newTabIndicatorAlpha = activeIndex >= 0 ? 1.0F : 0.0F;
+      } else {
+         float tabFactor = (float)(1.0 - Math.exp(-16.0 * (double)this.newFrameDelta));
+         this.newTabIndicatorX += (targetIndicatorX - this.newTabIndicatorX) * tabFactor;
+         this.newTabIndicatorW += (targetIndicatorW - this.newTabIndicatorW) * tabFactor;
+         float targetAlpha = activeIndex >= 0 ? 1.0F : 0.0F;
+         float alphaFactor = (float)(1.0 - Math.exp(-18.0 * (double)this.newFrameDelta));
+         this.newTabIndicatorAlpha += (targetAlpha - this.newTabIndicatorAlpha) * alphaFactor;
+         if (Math.abs(targetIndicatorX - this.newTabIndicatorX) < 0.05F) {
+            this.newTabIndicatorX = targetIndicatorX;
+         }
+
+         if (Math.abs(targetIndicatorW - this.newTabIndicatorW) < 0.05F) {
+            this.newTabIndicatorW = targetIndicatorW;
+         }
+      }
+
+      if (activeIndex >= 0 && this.newTabIndicatorAlpha > 0.01F) {
+         shader.drawRoundedRect2(this.newTabIndicatorX, 12.0F, this.newTabIndicatorW, 28.0F, 7.0F, newWithAlpha(NEW_ACCENT_DIM, this.newTabIndicatorAlpha));
+      }
+
+      for (int i = 0; i < count; i++) {
+         boolean configsTab = i == count - 1;
+         boolean active = i == activeIndex;
+         int tabLeft = tabX[i];
+         boolean hovered = newInside(tabLeft, 11, tabLeft + widths[i], 41, mouseX, mouseY);
+         float hover = this.animateNew(newHoverAnimations, "tabHover#" + i, hovered && !active ? 1.0F : 0.0F, 18.0F);
+         if (!active && hover > 0.01F) {
+            shader.drawRoundedRect2((float)tabLeft, 12.0F, (float)widths[i], 28.0F, 7.0F, newWithAlpha(0x18FFFFFF, hover));
+         }
+
+         int color = active ? 0xFFFFFFFF : newColorMix(0xFFD3D0D0, 0xFFFFFFFF, hover);
+         int textX = tabLeft + (widths[i] - (int)body.getStringWidth(labels[i])) / 2;
+         int textY = 12 + (28 - (int)body.getFontHeight()) / 2 + 1;
+         body.drawString(labels[i], textX, textY, color);
+         if (configsTab) {
+            this.newHitTargets.add(new NewHitTarget(HIT_CONFIGS_TAB, tabLeft, 11, tabLeft + widths[i], 41, null));
+         } else {
+            this.newHitTargets.add(new NewHitTarget(HIT_CATEGORY, tabLeft, 11, tabLeft + widths[i], 41, tabs.get(i)));
+         }
+      }
+
       int searchY = this.getNewSearchY();
       int searchH = this.getNewSearchHeight();
       boolean searchHovered = newInside(searchX, searchY, searchX + this.getNewSearchWidth(), searchY + searchH, mouseX, mouseY);
+      float searchHoverAnim = this.animateNew(newHoverAnimations, "search#hover", searchHovered ? 1.0F : 0.0F, 18.0F);
+      float searchFocusAnim = this.animateNew(newHoverAnimations, "search#focus", this.searchField.isFocused() ? 1.0F : 0.0F, 18.0F);
       shader.drawRoundedRect2((float)searchX, (float)searchY, (float)this.getNewSearchWidth(), (float)searchH, 8.0F, 0xFF191818);
-      int searchBorder = this.searchField.isFocused() ? 0xFF3E83AE : (searchHovered ? 0xFF3A3939 : 0xFF2D2C2C);
+      int searchBorder = newColorMix(0xFF2D2C2C, 0xFF3A3939, searchHoverAnim);
+      searchBorder = newColorMix(searchBorder, 0xFF3E83AE, searchFocusAnim);
       shader.drawRoundedOutline2((float)searchX, (float)searchY, (float)this.getNewSearchWidth(), (float)searchH, 8.0F, 1.0F, searchBorder);
       int iconCx = searchX + 18;
       int iconCy = searchY + searchH / 2;
-      shader.drawRoundedOutline2((float)(iconCx - 5), (float)(iconCy - 5), 10.0F, 10.0F, 5.0F, 1.3F, 0xFF8B8888);
-      RenderUtil.drawLine2(iconCx + 3, iconCy + 3, iconCx + 7, iconCy + 7, 1.4F, 0xFF8B8888);
+      int searchIconColor = newColorMix(0xFF8B8888, 0xFFD0CDCD, Math.max(searchHoverAnim, searchFocusAnim));
+      shader.drawRoundedOutline2((float)(iconCx - 5), (float)(iconCy - 5), 10.0F, 10.0F, 5.0F, 1.3F, searchIconColor);
+      RenderUtil.drawLine2(iconCx + 3, iconCy + 3, iconCx + 7, iconCy + 7, 1.4F, searchIconColor);
       this.searchField.drawNew(
          searchX,
          searchY,
@@ -653,11 +763,12 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       for (int i = 0; i < 3; i++) {
          int cx = centers[i];
          boolean hovered = newInside(cx - 15, 11, cx + 15, 41, mouseX, mouseY);
-         if (hovered) {
-            shader.drawRoundedRect2((float)(cx - 15), 11.0F, 30.0F, 30.0F, 6.0F, 0x1CFFFFFF);
+         float hover = this.animateNew(newHoverAnimations, "ctrl#" + i, hovered ? 1.0F : 0.0F, 20.0F);
+         if (hover > 0.01F) {
+            shader.drawRoundedRect2((float)(cx - 15), 11.0F, 30.0F, 30.0F, 6.0F, newWithAlpha(i == 2 ? 0x42D24B4B : 0x1CFFFFFF, hover));
          }
 
-         int color = hovered ? 0xFFFFFFFF : 0xFFB5B2B2;
+         int color = newColorMix(0xFFB5B2B2, 0xFFFFFFFF, hover);
          if (i == 0) {
             RenderUtil.drawLine2(cx - 6, controlCy, cx + 6, controlCy, 1.5F, color);
          } else if (i == 1) {
@@ -677,55 +788,93 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       RoundRectShader.getInstance().drawRoundedRect2((float)NEW_SIDEBAR_WIDTH - 1.0F, (float)NEW_TOP_HEIGHT, 1.0F, (float)(height - NEW_TOP_HEIGHT), 0.0F, NEW_LINE);
       if (this.newConfigsSelected) {
          FontManager.rubikGuiSmall.drawString("Configuration", 24.0, 72.0, NEW_MUTED);
+         this.newSelectedRowAlpha = this.animateNew(this.newHoverAnimations, "sidebar#selectedAlpha", 0.0F, 18.0F);
          return;
       }
 
-      List<Module> visibleModules = this.getVisibleModules();
+      ArrayList visibleModules = new ArrayList();
+
+      for (Module listed : this.getVisibleModules()) {
+         if (!listed.isHiddenInGui()) {
+            visibleModules.add(listed);
+         }
+      }
+
       int listTop = 62;
       int listBottom = height - 12;
       int contentHeight = visibleModules.size() * NEW_MODULE_ROW_HEIGHT;
       this.newModuleScrollOffset = this.newModuleScrollBar.updateScrollOffset(
          contentHeight, listTop, listBottom, this.newModuleScrollOffset, 6, listTop, 216, listBottom - listTop, mouseX, mouseY
       );
+      int selectedIndex = -1;
+
+      for (int i = 0; i < visibleModules.size(); i++) {
+         if (visibleModules.get(i) == this.selectedModule) {
+            selectedIndex = i;
+            break;
+         }
+      }
+
+      float targetRowY = Float.NaN;
+      float targetRowAlpha = 0.0F;
+      if (selectedIndex >= 0) {
+         targetRowY = (float)(listTop + this.newModuleScrollOffset + selectedIndex * NEW_MODULE_ROW_HEIGHT + 1);
+         if (targetRowY + 32.0F > (float)listTop && targetRowY < (float)listBottom) {
+            targetRowAlpha = 1.0F;
+         }
+      }
+
+      if (!Float.isNaN(targetRowY)) {
+         if (Float.isNaN(this.newSelectedRowY)) {
+            this.newSelectedRowY = targetRowY;
+         } else {
+            this.newSelectedRowY += (targetRowY - this.newSelectedRowY) * (float)(1.0 - Math.exp(-20.0 * (double)this.newFrameDelta));
+            if (Math.abs(targetRowY - this.newSelectedRowY) < 0.05F) {
+               this.newSelectedRowY = targetRowY;
+            }
+         }
+      }
+
+      this.newSelectedRowAlpha = this.animateNew(this.newHoverAnimations, "sidebar#selectedAlpha", targetRowAlpha, 18.0F);
       GL11.glEnable(GL11.GL_SCISSOR_TEST);
       RenderUtil.scissorRectScaled((float)this.getX(), (float)(this.getY() + listTop), (float)(this.getX() + NEW_SIDEBAR_WIDTH - 6), (float)(this.getY() + listBottom), 1.0);
       CustomFontUtil body = FontManager.rubikGuiBody;
       RoundRectShader shader = RoundRectShader.getInstance();
+      if (this.newSelectedRowAlpha > 0.01F && !Float.isNaN(this.newSelectedRowY)) {
+         shader.drawRoundedRect2(12.0F, this.newSelectedRowY, 208.0F, 32.0F, 7.0F, newWithAlpha(NEW_SIDEBAR_SELECTED, this.newSelectedRowAlpha));
+         shader.drawRoundedRect2(13.0F, this.newSelectedRowY + 7.0F, 3.0F, 18.0F, 1.5F, newWithAlpha(NEW_ACCENT, this.newSelectedRowAlpha));
+      }
+
       int rowY = listTop + this.newModuleScrollOffset;
 
-      for (Module module : visibleModules) {
-         if (!module.isHiddenInGui()) {
-            int rowTop = rowY + 1;
-            if (rowY + NEW_MODULE_ROW_HEIGHT >= listTop && rowY <= listBottom) {
-               boolean selected = module == this.selectedModule;
-               boolean hovered = newInside(12, rowTop, 220, rowTop + 32, mouseX, mouseY);
-               if (selected) {
-                  shader.drawRoundedRect2(12.0F, (float)rowTop, 208.0F, 32.0F, 7.0F, NEW_SIDEBAR_SELECTED);
-                  shader.drawRoundedRect2(13.0F, (float)(rowTop + 7), 3.0F, 18.0F, 1.5F, NEW_ACCENT);
-               } else if (hovered) {
-                  shader.drawRoundedRect2(12.0F, (float)rowTop, 208.0F, 32.0F, 7.0F, 0x16FFFFFF);
-               }
-
-               int textColor;
-               if (module.isToggled()) {
-                  textColor = selected ? 0xFF48A6E0 : NEW_ACCENT;
-               } else {
-                  textColor = selected ? NEW_TEXT : (hovered ? 0xFFFFFFFF : NEW_TEXT_DIM);
-               }
-
-               int textY = rowTop + (32 - (int)body.getFontHeight()) / 2 + 1;
-               body.drawString(module.getName2(), 27, textY, textColor);
-               if (module.isToggled()) {
-                  shader.drawRoundedRect2(200.0F, (float)(rowTop + 14), 5.0F, 5.0F, 2.5F, NEW_ACCENT);
-               }
-
-               if (rowTop >= listTop && rowTop + 32 <= listBottom) {
-                  this.newHitTargets.add(new NewHitTarget(HIT_MODULE, 12, rowTop, 220, rowTop + 32, module));
-               }
+      for (int i = 0; i < visibleModules.size(); i++) {
+         Module module = (Module)visibleModules.get(i);
+         int rowTop = rowY + 1;
+         if (rowY + NEW_MODULE_ROW_HEIGHT >= listTop && rowY <= listBottom) {
+            boolean selected = module == this.selectedModule;
+            boolean hovered = newInside(12, rowTop, 220, rowTop + 32, mouseX, mouseY);
+            float hover = this.animateNew(this.newHoverAnimations, "modHover#" + i, hovered && !selected ? 1.0F : 0.0F, 18.0F);
+            if (!selected && hover > 0.01F) {
+               shader.drawRoundedRect2(12.0F, (float)rowTop, 208.0F, 32.0F, 7.0F, newWithAlpha(0x16FFFFFF, hover));
             }
 
-            rowY += NEW_MODULE_ROW_HEIGHT;
+            float toggle = this.animateNew(this.newSwitchAnimations, module, module.isToggled() ? 1.0F : 0.0F, 16.0F);
+            int offColor = selected ? NEW_TEXT : newColorMix(NEW_TEXT_DIM, 0xFFFFFFFF, hover);
+            int onColor = selected ? 0xFF48A6E0 : NEW_ACCENT;
+            int textColor = newColorMix(offColor, onColor, toggle);
+            int textY = rowTop + (32 - (int)body.getFontHeight()) / 2 + 1;
+            body.drawString(module.getName2(), 27, textY, textColor);
+            if (toggle > 0.02F) {
+               float dotSize = 3.5F + 1.5F * toggle;
+               shader.drawRoundedRect2(202.5F - dotSize / 2.0F, (float)rowTop + 16.5F - dotSize / 2.0F, dotSize, dotSize, dotSize / 2.0F, newWithAlpha(NEW_ACCENT, toggle));
+            }
+
+            if (rowTop >= listTop && rowTop + 32 <= listBottom) {
+               this.newHitTargets.add(new NewHitTarget(HIT_MODULE, 12, rowTop, 220, rowTop + 32, module));
+            }
          }
+
+         rowY += NEW_MODULE_ROW_HEIGHT;
       }
 
       GL11.glDisable(GL11.GL_SCISSOR_TEST);
@@ -741,8 +890,19 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       int height = this.getHeight();
       int contentX = NEW_SIDEBAR_WIDTH + 16;
       int contentRight = width - 26;
+      if (this.newLastPanelVersion != this.newPanelVersion) {
+         this.newLastPanelVersion = this.newPanelVersion;
+         this.newPanelProgress = 0.0F;
+      }
+
+      this.newPanelProgress += (1.0F - this.newPanelProgress) * (float)(1.0 - Math.exp(-16.0 * (double)this.newFrameDelta));
+      if (this.newPanelProgress > 0.998F) {
+         this.newPanelProgress = 1.0F;
+      }
+
+      int panelSlideX = Math.round((1.0F - newEaseOutCubic(this.newPanelProgress)) * 18.0F);
       if (this.newConfigsSelected) {
-         this.drawNewConfigsPanel(mouseX, mouseY, contentX, contentRight);
+         this.drawNewConfigsPanel(mouseX, mouseY, contentX + panelSlideX, contentRight + panelSlideX);
          return;
       }
 
@@ -761,12 +921,16 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       int switchX = contentRight - switchW;
       int switchY = 62;
       boolean switchHovered = newInside(switchX - 4, switchY - 4, switchX + switchW + 4, switchY + switchH + 4, mouseX, mouseY);
-      this.drawNewSwitch(switchX, switchY, switchW, switchH, module.isToggled(), switchHovered);
+      this.drawNewSwitch(switchX, switchY, switchW, switchH, module.isToggled(), switchHovered, module);
       this.newHitTargets.add(new NewHitTarget(HIT_MODULE_SWITCH, switchX - 4, switchY - 4, switchX + switchW + 4, switchY + switchH + 4, module));
       int moreCx = switchX - 24;
       boolean moreHovered = newInside(moreCx - 14, 58, moreCx + 14, 88, mouseX, mouseY);
-      int moreColor = moreHovered || this.newMoreMenuOpen ? 0xFFFFFFFF : 0xFF9D9A9A;
+      float moreHover = this.animateNew(this.newHoverAnimations, "more#hover", moreHovered || this.newMoreMenuOpen ? 1.0F : 0.0F, 18.0F);
+      int moreColor = newColorMix(0xFF9D9A9A, 0xFFFFFFFF, moreHover);
       RoundRectShader shader = RoundRectShader.getInstance();
+      if (moreHover > 0.01F) {
+         shader.drawRoundedRect2((float)(moreCx - 14), 59.0F, 28.0F, 28.0F, 7.0F, newWithAlpha(0x18FFFFFF, moreHover));
+      }
 
       for (int i = -1; i <= 1; i++) {
          shader.drawRoundedRect2((float)(moreCx + i * 7 - 1.5F), 71.5F, 3.0F, 3.0F, 1.5F, moreColor);
@@ -802,14 +966,14 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       );
       GL11.glEnable(GL11.GL_SCISSOR_TEST);
       RenderUtil.scissorRectScaled(
-         (float)(this.getX() + contentX - 8), (float)(this.getY() + rowsTop), (float)(this.getX() + contentRight + 10), (float)(this.getY() + rowsBottom), 1.0
+         (float)(this.getX() + contentX - 8), (float)(this.getY() + rowsTop), (float)(this.getX() + contentRight + 26), (float)(this.getY() + rowsBottom), 1.0
       );
       int rowY = rowsTop + 4 + this.newSettingsScrollOffset;
 
       for (Object object2 : this.newSettingRows) {
          NewSettingRow row = (NewSettingRow)object2;
          if (rowY + row.height >= rowsTop - 2 && rowY <= rowsBottom + 2) {
-            this.drawNewSettingRow(row, contentX + row.indent, contentRight, rowY, mouseX, mouseY);
+            this.drawNewSettingRow(row, contentX + row.indent + panelSlideX, contentRight + panelSlideX, rowY, mouseX, mouseY);
          }
 
          rowY += row.height;
@@ -877,12 +1041,22 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       }
    }
 
-   private void drawNewSwitch(int x, int y, int width, int height, boolean on, boolean hovered) {
-      int trackColor = on ? NEW_SWITCH_ON : (hovered ? 0xFF565454 : NEW_SWITCH_OFF);
+   private void drawNewSwitch(int x, int y, int width, int height, boolean on, boolean hovered, Object key) {
+      float progress = this.animateNew(this.newSwitchAnimations, key, on ? 1.0F : 0.0F, 16.0F);
+      float hover = this.animateNew(this.newHoverAnimations, "switchHover#" + key.hashCode(), hovered ? 1.0F : 0.0F, 18.0F);
+      int offColor = newColorMix(NEW_SWITCH_OFF, 0xFF585656, hover);
+      int trackColor = newColorMix(offColor, NEW_SWITCH_ON, progress);
       RoundRectShader.getInstance().drawRoundedRect2((float)x, (float)y, (float)width, (float)height, height / 2.0F, trackColor);
       float knob = height - 6.0F;
-      float knobX = on ? (float)x + (float)width - knob - 3.0F : (float)x + 3.0F;
-      RoundRectShader.getInstance().drawRoundedRect2(knobX, (float)y + 3.0F, knob, knob, knob / 2.0F, 0xFFF4F2F2);
+      float travel = (float)(width - 6) - knob;
+      float knobX = (float)x + 3.0F + travel * progress;
+      float knobSize = knob * (1.0F + 0.07F * hover);
+      float knobY = (float)y + ((float)height - knobSize) / 2.0F;
+      if (progress > 0.01F) {
+         RoundRectShader.getInstance().drawRoundedRect2(knobX - 0.8F, knobY - 0.8F, knobSize + 1.6F, knobSize + 1.6F, (knobSize + 1.6F) / 2.0F, newWithAlpha(0xFF145F90, 0.35F * progress));
+      }
+
+      RoundRectShader.getInstance().drawRoundedRect2(knobX, knobY, knobSize, knobSize, knobSize / 2.0F, 0xFFF4F2F2);
    }
 
    private void drawNewInfoIcon(int x, int y) {
@@ -897,16 +1071,17 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       if (setting instanceof SettingGroup) {
          SettingGroup group = (SettingGroup)setting;
          boolean hovered = newInside(left, y, right, y + row.height - 4, mouseX, mouseY);
-         int color = hovered ? 0xFFE7B65B : NEW_GOLD;
+         float hover = this.animateNew(this.newHoverAnimations, "groupHover#" + System.identityHashCode(group), hovered ? 1.0F : 0.0F, 18.0F);
+         int color = newColorMix(NEW_GOLD, 0xFFE7B65B, hover);
+         float expanded = this.animateNew(this.newSwitchAnimations, group, group.isExpanded() ? 1.0F : 0.0F, 16.0F);
          int arrowCx = left + 4;
          int arrowCy = y + row.height / 2 - 2;
-         if (group.isExpanded()) {
-            RenderUtil.drawLine2(arrowCx - 3, arrowCy - 2, arrowCx, arrowCy + 2, 1.4F, color);
-            RenderUtil.drawLine2(arrowCx, arrowCy + 2, arrowCx + 3, arrowCy - 2, 1.4F, color);
-         } else {
-            RenderUtil.drawLine2(arrowCx - 2, arrowCy - 3, arrowCx + 2, arrowCy, 1.4F, color);
-            RenderUtil.drawLine2(arrowCx + 2, arrowCy, arrowCx - 2, arrowCy + 3, 1.4F, color);
-         }
+         GL11.glPushMatrix();
+         GL11.glTranslatef((float)arrowCx, (float)arrowCy, 0.0F);
+         GL11.glRotatef(90.0F * expanded, 0.0F, 0.0F, 1.0F);
+         RenderUtil.drawLine2(-2, -3, 2, 0, 1.4F, color);
+         RenderUtil.drawLine2(2, 0, -2, 3, 1.4F, color);
+         GL11.glPopMatrix();
 
          String label = group.getDisplayName();
          int labelX = left + 14;
@@ -914,7 +1089,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
          FontManager.rubikGuiBold.drawString(label, labelX, labelY, color);
          int lineStart = labelX + (int)FontManager.rubikGuiBold.getStringWidth(label) + 10;
          if (lineStart < right - 4) {
-            shader.drawRoundedRect2((float)lineStart, (float)(arrowCy), (float)(right - lineStart), 1.0F, 0.0F, 0x28FFFFFF);
+            shader.drawRoundedRect2((float)lineStart, (float)(arrowCy), (float)(right - lineStart), 1.0F, 0.0F, newWithAlpha(0x28FFFFFF, 0.75F + 0.25F * hover));
          }
 
          if (group.hasDescription() && newInside(labelX, y, labelX + (int)FontManager.rubikGuiBold.getStringWidth(label), y + row.height - 4, mouseX, mouseY)) {
@@ -930,10 +1105,15 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       String label = setting.getDisplayName();
       int labelX = left + 2;
       int textY = y + (row.height - (int)titleFont.getFontHeight()) / 2 + 1;
+      boolean rowHovered = newInside(left, y, right, y + row.height, mouseX, mouseY);
+      float rowHover = this.animateNew(this.newHoverAnimations, "rowHover#" + System.identityHashCode(setting), rowHovered ? 1.0F : 0.0F, 18.0F);
+      if (rowHover > 0.01F) {
+         shader.drawRoundedRect2((float)(left - 4), (float)(y + 2), (float)(right - left + 8), (float)(row.height - 4), 6.0F, newWithAlpha(0x0DFFFFFF, rowHover));
+      }
+
       if (setting instanceof BooleanValue) {
          BooleanValue booleanValue = (BooleanValue)setting;
-         boolean hovered = newInside(left, y, right, y + row.height, mouseX, mouseY);
-         titleFont.drawString(label, labelX, textY, hovered ? 0xFFFFFFFF : NEW_TEXT);
+         titleFont.drawString(label, labelX, textY, newColorMix(NEW_TEXT, 0xFFFFFFFF, rowHover));
          int infoX = labelX + (int)titleFont.getStringWidth(label) + 10;
          if (booleanValue.hasDescription()) {
             this.drawNewInfoIcon(infoX, y + (row.height - 12) / 2);
@@ -946,17 +1126,18 @@ public class MainClickGuiWindow extends ClickGuiWindow {
          int switchW = 42;
          int switchX = right - switchW;
          int switchY = y + (row.height - 22) / 2;
-         this.drawNewSwitch(switchX, switchY, switchW, 22, booleanValue.getValue(), newInside(switchX - 4, switchY - 4, switchX + switchW + 4, switchY + 26, mouseX, mouseY));
+         boolean switchHovered = newInside(switchX - 4, switchY - 4, switchX + switchW + 4, switchY + 26, mouseX, mouseY);
+         this.drawNewSwitch(switchX, switchY, switchW, 22, booleanValue.getValue(), switchHovered, booleanValue);
          this.newHitTargets.add(new NewHitTarget(HIT_BOOLEAN, left, y, right, y + row.height, booleanValue));
       } else if (setting instanceof DoubleValue) {
          DoubleValue doubleValue = (DoubleValue)setting;
-         boolean hovered = newInside(left, y, right, y + row.height, mouseX, mouseY);
-         titleFont.drawString(label, labelX, textY, hovered ? 0xFFFFFFFF : NEW_TEXT);
+         boolean hovered = rowHovered;
+         titleFont.drawString(label, labelX, textY, newColorMix(NEW_TEXT, 0xFFFFFFFF, rowHover));
          int decimalPlaces = doubleValue.getDecimalPlaces();
          double value = doubleValue.getValue();
          String valueText = decimalPlaces <= 0 ? String.valueOf(Math.round(value)) : String.format(Locale.ROOT, "%." + decimalPlaces + "f", value);
          int valueW = (int)titleFont.getStringWidth(valueText);
-         titleFont.drawString(valueText, right - valueW, textY, 0xFFBAB7B7);
+         titleFont.drawString(valueText, right - valueW, textY, newColorMix(0xFFBAB7B7, 0xFFFFFFFF, rowHover));
          int trackW = 150;
          int trackX = right - 80 - trackW;
          int trackY = y + row.height / 2 - 2;
@@ -969,12 +1150,14 @@ public class MainClickGuiWindow extends ClickGuiWindow {
             shader.drawRoundedRect2((float)trackX, (float)trackY, (float)Math.max(2.0F, trackW * ratio), 4.0F, 2.0F, NEW_ACCENT);
          }
 
-         float knobX = trackX + trackW * ratio - 4.5F;
-         shader.drawRoundedRect2(knobX, (float)(trackY - 3), 9.0F, 9.0F, 4.5F, hovered ? 0xFFFFFFFF : 0xFFE6E3E3);
+         float knobHover = this.animateNew(this.newHoverAnimations, "knobHover#" + System.identityHashCode(doubleValue), hovered ? 1.0F : 0.0F, 20.0F);
+         float knobSize = 8.5F + 1.5F * knobHover;
+         float knobX = (float)trackX + (float)trackW * ratio - knobSize / 2.0F;
+         shader.drawRoundedRect2(knobX, (float)(trackY + 2) - knobSize / 2.0F, knobSize, knobSize, knobSize / 2.0F, newColorMix(0xFFE6E3E3, 0xFFFFFFFF, knobHover));
          this.newHitTargets.add(new NewHitTarget(HIT_DOUBLE, trackX - 8, y, right, y + row.height, doubleValue, null, trackX, trackW));
       } else if (setting instanceof StringValue) {
          StringValue stringValue = (StringValue)setting;
-         titleFont.drawString(label, labelX, textY, newInside(left, y, right, y + row.height, mouseX, mouseY) ? 0xFFFFFFFF : NEW_TEXT);
+         titleFont.drawString(label, labelX, textY, newColorMix(NEW_TEXT, 0xFFFFFFFF, rowHover));
          String[] options = stringValue.getOptions();
          if (options == null) {
             options = new String[0];
@@ -1002,8 +1185,14 @@ public class MainClickGuiWindow extends ClickGuiWindow {
                String option = SettingNameManager.displayOption(stringValue, options[i]);
                boolean selected = options[i].equals(stringValue.getSelectedValue());
                boolean hovered = newInside(pillX, pillY, pillX + widths[i], pillY + pillH, mouseX, mouseY);
-               shader.drawRoundedRect2((float)pillX, (float)pillY, (float)widths[i], (float)pillH, 6.0F, selected ? NEW_ACCENT : (hovered ? 0xFF444242 : 0xFF323131));
-               titleFont.drawString(option, pillX + (widths[i] - (int)titleFont.getStringWidth(option)) / 2, pillY + (pillH - (int)titleFont.getFontHeight()) / 2 + 1, selected ? 0xFFFFFFFF : 0xFFC9C6C6);
+               String animKey = "strPill#" + System.identityHashCode(stringValue) + "#" + i;
+               float hover = this.animateNew(this.newHoverAnimations, "pillHover#" + System.identityHashCode(stringValue) + "#" + i, hovered ? 1.0F : 0.0F, 18.0F);
+               float selection = this.animateNew(this.newSwitchAnimations, animKey, selected ? 1.0F : 0.0F, 16.0F);
+               int baseFill = newColorMix(0xFF323131, 0xFF444242, hover);
+               int pillFill = newColorMix(baseFill, NEW_ACCENT, selection);
+               int pillText = newColorMix(0xFFC9C6C6, 0xFFFFFFFF, selection);
+               shader.drawRoundedRect2((float)pillX, (float)pillY, (float)widths[i], (float)pillH, 6.0F, pillFill);
+               titleFont.drawString(option, pillX + (widths[i] - (int)titleFont.getStringWidth(option)) / 2, pillY + (pillH - (int)titleFont.getFontHeight()) / 2 + 1, pillText);
                this.newHitTargets.add(new NewHitTarget(HIT_STRING, pillX, pillY, pillX + widths[i], pillY + pillH, stringValue, options[i]));
                pillX += widths[i] + gap;
             }
@@ -1016,10 +1205,12 @@ public class MainClickGuiWindow extends ClickGuiWindow {
             int pillX = right - valueW;
             boolean leftHover = newInside(pillX, pillY, pillX + arrowW, pillY + pillH, mouseX, mouseY);
             boolean rightHover = newInside(pillX + valueW - arrowW, pillY, pillX + valueW, pillY + pillH, mouseX, mouseY);
-            shader.drawRoundedRect2((float)pillX, (float)pillY, (float)valueW, (float)pillH, 6.0F, 0xFF323131);
-            titleFont.drawString("<", pillX + 6, pillY + (pillH - (int)titleFont.getFontHeight()) / 2 + 1, leftHover ? 0xFFFFFFFF : 0xFF9D9A9A);
-            titleFont.drawString(selectedText, pillX + (valueW - (int)titleFont.getStringWidth(selectedText)) / 2, pillY + (pillH - (int)titleFont.getFontHeight()) / 2 + 1, 0xFFE6E3E3);
-            titleFont.drawString(">", pillX + valueW - arrowW + 7, pillY + (pillH - (int)titleFont.getFontHeight()) / 2 + 1, rightHover ? 0xFFFFFFFF : 0xFF9D9A9A);
+            float leftHoverAnim = this.animateNew(this.newHoverAnimations, "strLeft#" + System.identityHashCode(stringValue), leftHover ? 1.0F : 0.0F, 18.0F);
+            float rightHoverAnim = this.animateNew(this.newHoverAnimations, "strRight#" + System.identityHashCode(stringValue), rightHover ? 1.0F : 0.0F, 18.0F);
+            shader.drawRoundedRect2((float)pillX, (float)pillY, (float)valueW, (float)pillH, 6.0F, newColorMix(0xFF323131, 0xFF3C3A3A, rowHover));
+            titleFont.drawString("<", pillX + 6, pillY + (pillH - (int)titleFont.getFontHeight()) / 2 + 1, newColorMix(0xFF9D9A9A, 0xFFFFFFFF, leftHoverAnim));
+            titleFont.drawString(selectedText, pillX + (valueW - (int)titleFont.getStringWidth(selectedText)) / 2, pillY + (pillH - (int)titleFont.getFontHeight()) / 2 + 1, newColorMix(0xFFE6E3E3, 0xFFFFFFFF, rowHover));
+            titleFont.drawString(">", pillX + valueW - arrowW + 7, pillY + (pillH - (int)titleFont.getFontHeight()) / 2 + 1, newColorMix(0xFF9D9A9A, 0xFFFFFFFF, rightHoverAnim));
             this.newHitTargets.add(new NewHitTarget(HIT_STRING, pillX, pillY, pillX + arrowW, pillY + pillH, stringValue, "__PREV__"));
             this.newHitTargets.add(new NewHitTarget(HIT_STRING, pillX + arrowW, pillY, pillX + valueW - arrowW, pillY + pillH, stringValue, "__NEXT__"));
             this.newHitTargets.add(new NewHitTarget(HIT_STRING, pillX + valueW - arrowW, pillY, pillX + valueW, pillY + pillH, stringValue, "__NEXT__"));
@@ -1058,8 +1249,10 @@ public class MainClickGuiWindow extends ClickGuiWindow {
          int loadX = saveX - 8 - loadW;
          boolean loadHovered = newInside(loadX, y + 5, loadX + loadW, y + 31, mouseX, mouseY);
          boolean saveHovered = newInside(saveX, y + 5, saveX + saveW, y + 31, mouseX, mouseY);
-         shader.drawRoundedRect2((float)loadX, (float)y + 5.0F, (float)loadW, 26.0F, 6.0F, loadHovered ? 0xFF454343 : 0xFF343232);
-         shader.drawRoundedRect2((float)saveX, (float)y + 5.0F, (float)saveW, 26.0F, 6.0F, saveHovered ? 0xFF45A2DB : NEW_ACCENT);
+         float loadHover = this.animateNew(this.newHoverAnimations, "cfgLoad#" + System.identityHashCode(configFile), loadHovered ? 1.0F : 0.0F, 18.0F);
+         float saveHover = this.animateNew(this.newHoverAnimations, "cfgSave#" + System.identityHashCode(configFile), saveHovered ? 1.0F : 0.0F, 18.0F);
+         shader.drawRoundedRect2((float)loadX, (float)y + 5.0F, (float)loadW, 26.0F, 6.0F, newColorMix(0xFF343232, 0xFF454343, loadHover));
+         shader.drawRoundedRect2((float)saveX, (float)y + 5.0F, (float)saveW, 26.0F, 6.0F, newColorMix(NEW_ACCENT, 0xFF58B4EC, saveHover));
          FontManager.rubikGuiSmall.drawString("Load", loadX + (loadW - (int)FontManager.rubikGuiSmall.getStringWidth("Load")) / 2, y + 11, 0xFFE0DDDD);
          FontManager.rubikGuiSmall.drawString("Save", saveX + (saveW - (int)FontManager.rubikGuiSmall.getStringWidth("Save")) / 2, y + 11, 0xFFFFFFFF);
          this.newHitTargets.add(new NewHitTarget(HIT_CONFIG_LOAD, loadX, y + 5, loadX + loadW, y + 31, configFile));
@@ -1086,9 +1279,22 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       this.newPopupY = y;
       this.newPopupWidth = width;
       this.newPopupHeight = height;
+      this.newPopupProgress += (1.0F - this.newPopupProgress) * (float)(1.0 - Math.exp(-20.0 * (double)this.newFrameDelta));
+      if (this.newPopupProgress > 0.998F) {
+         this.newPopupProgress = 1.0F;
+      }
+
+      float popupEase = newEaseOutCubic(this.newPopupProgress);
+      float popupScale = 0.94F + 0.06F * popupEase;
+      float pivotX = (float)(x + width);
+      float pivotY = 98.0F;
+      GL11.glPushMatrix();
+      GL11.glTranslatef(pivotX, pivotY + 8.0F * (1.0F - popupEase), 0.0F);
+      GL11.glScaled((double)popupScale, (double)popupScale, 1.0);
+      GL11.glTranslatef(-pivotX, -pivotY, 0.0F);
       RoundRectShader shader = RoundRectShader.getInstance();
-      shader.drawRoundedRect2((float)x, (float)y, (float)width, (float)height, 10.0F, 0xF52A2929);
-      shader.drawRoundedOutline2((float)x, (float)y, (float)width, (float)height, 10.0F, 1.0F, 0xFF464343);
+      shader.drawRoundedRect2((float)x, (float)y, (float)width, (float)height, 10.0F, newWithAlpha(0xF52A2929, 0.35F + 0.65F * this.newPopupProgress));
+      shader.drawRoundedOutline2((float)x, (float)y, (float)width, (float)height, 10.0F, 1.0F, newWithAlpha(0xFF464343, this.newPopupProgress));
       CustomFontUtil body = FontManager.rubikGuiBody;
       String[] labels = new String[]{"Show in ArrayList", "Toggle Sound", "Key Hold Mode", "Load from Config", "Reset Module"};
       boolean[] values = new boolean[]{module.isShownInArrayList(), module.isToggleSoundEnabled(), module.isKeyHoldMode(), module.isLoadFromConfig(), false};
@@ -1097,19 +1303,22 @@ public class MainClickGuiWindow extends ClickGuiWindow {
 
       for (int i = 0; i < rows; i++) {
          boolean hovered = newInside(x + 6, rowY, x + width - 6, rowY + rowH, mouseX, mouseY);
-         if (hovered) {
-            shader.drawRoundedRect2((float)(x + 6), (float)(rowY + 2), (float)(width - 12), 28.0F, 6.0F, 0x14FFFFFF);
+         float hover = this.animateNew(this.newHoverAnimations, "menuHover#" + i, hovered ? 1.0F : 0.0F, 18.0F);
+         if (hover > 0.01F) {
+            shader.drawRoundedRect2((float)(x + 6), (float)(rowY + 2), (float)(width - 12), 28.0F, 6.0F, newWithAlpha(0x14FFFFFF, hover));
          }
 
-         int textColor = i == rows - 1 ? NEW_GOLD : NEW_TEXT;
+         int textColor = i == rows - 1 ? newColorMix(NEW_GOLD, 0xFFE7B65B, hover) : newColorMix(NEW_TEXT, 0xFFFFFFFF, hover);
          body.drawString(labels[i], x + 16, rowY + (rowH - (int)body.getFontHeight()) / 2 + 1, textColor);
          if (i < rows - 1) {
-            this.drawNewSwitch(x + width - 16 - 38, rowY + 6, 38, 20, values[i], hovered);
+            this.drawNewSwitch(x + width - 16 - 38, rowY + 6, 38, 20, values[i], hovered, "menuSwitch#" + module.getName() + "#" + i);
          }
 
          this.newHitTargets.add(new NewHitTarget(kinds[i], x + 6, rowY, x + width - 6, rowY + rowH, module));
          rowY += rowH;
       }
+
+      GL11.glPopMatrix();
    }
 
    private void drawNewTooltip(String text, int x, int y) {
@@ -1800,6 +2009,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
                   this.selectedModule = first;
                }
 
+               this.newPanelVersion++;
                ClientSounds.playSound(ClientSounds.AUGUSTUS_TEXTURE);
             }
 
@@ -1814,6 +2024,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
                this.newModuleScrollBar.resetPendingScroll();
                this.newSettingsScrollBar.resetPendingScroll();
                this.newMoreMenuOpen = false;
+               this.newPanelVersion++;
                ClientSounds.playSound(ClientSounds.AUGUSTUS_TEXTURE);
             }
 
@@ -1847,15 +2058,20 @@ public class MainClickGuiWindow extends ClickGuiWindow {
             return true;
          case HIT_MODULE:
             Module module = (Module)hit.target;
-            if (button == 1) {
+            if (button == 0) {
                module.toggle();
                ClientSounds.playSound(ClientSounds.AUGUSTUS_TEXTURE);
-            } else if (button == 0 && this.selectedModule != module) {
-               this.selectedModule = module;
-               this.newSettingsScrollOffset = 0;
-               this.newSettingsScrollBar.resetPendingScroll();
-               this.newMoreMenuOpen = false;
-               this.newActiveSetting = null;
+            } else if (button == 1) {
+               this.newConfigsSelected = false;
+               if (this.selectedModule != module) {
+                  this.selectedModule = module;
+                  this.newSettingsScrollOffset = 0;
+                  this.newSettingsScrollBar.resetPendingScroll();
+                  this.newMoreMenuOpen = false;
+                  this.newActiveSetting = null;
+                  this.newPanelVersion++;
+               }
+
                ClientSounds.playSound(ClientSounds.AUGUSTUS_TEXTURE);
             }
 
@@ -1878,6 +2094,10 @@ public class MainClickGuiWindow extends ClickGuiWindow {
             if (button == 0) {
                this.newMoreMenuOpen = !this.newMoreMenuOpen;
                this.newMenuModule = this.selectedModule;
+               if (this.newMoreMenuOpen) {
+                  this.newPopupProgress = 0.0F;
+               }
+
                ClientSounds.playSound(ClientSounds.AUGUSTUS_TEXTURE);
             }
 
