@@ -157,6 +157,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
    private static final ResourceLocation NEW_CLIENT_LOGO = new ResourceLocation("augustus", "pictures/logo.png");
    private final HashMap newSwitchAnimations = new HashMap();
    private final HashMap newHoverAnimations = new HashMap();
+   private final HashMap newSliderAnimations = new HashMap();
    private long newLastFrameNanos;
    private float newFrameDelta = 0.016F;
    private float newTabIndicatorX = Float.NaN;
@@ -1375,6 +1376,8 @@ public class MainClickGuiWindow extends ClickGuiWindow {
          double maxValue = doubleValue.getMaxValue();
          float ratio = maxValue > minValue ? (float)((value - minValue) / (maxValue - minValue)) : 0.0F;
          ratio = Math.max(0.0F, Math.min(1.0F, ratio));
+         float sliderSpeed = this.newDraggingDouble == doubleValue ? 34.0F : 18.0F;
+         ratio = this.animateNew(this.newSliderAnimations, doubleValue, ratio, sliderSpeed);
          float knobHover = this.animateNew(this.newHoverAnimations, "knobHover#" + System.identityHashCode(doubleValue), hovered ? 1.0F : 0.0F, 20.0F);
          if (ClientManagers.moduleManager.clickGui.isClassicStyle()) {
             int sliderHeight = 16;
@@ -1780,6 +1783,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       this.newActiveSetting = null;
       this.newConfigsSelected = false;
       this.newSettingsScrollOffset = 0;
+      this.newSliderAnimations.clear();
       this.clearSearch();
    }
 
