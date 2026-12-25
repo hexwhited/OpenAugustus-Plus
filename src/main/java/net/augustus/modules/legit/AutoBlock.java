@@ -42,6 +42,7 @@ public class AutoBlock extends Module implements ClickListener, PacketDelayListe
    private final BooleanValue onlyOnRightClick;
    private final BooleanValue forceHit;
    private final BooleanValue interactAutoBlock;
+   public final BooleanValue onlyWhileKillAuraHasTarget;
    private final TargetSelectionSettings targetSelectionSettings;
    private final AtomicBoolean active;
    private EntityLivingBase target;
@@ -64,6 +65,7 @@ public class AutoBlock extends Module implements ClickListener, PacketDelayListe
       this.onlyOnRightClick = (BooleanValue)(new BooleanValue(this, "OnlyOnRightClick", true)).markVisualOnly();
       this.forceHit = new BooleanValue(this, "ForceHit", true);
       this.interactAutoBlock = new BooleanValue(this, "InteractAutoBlock", true);
+      this.onlyWhileKillAuraHasTarget = new BooleanValue(this, "OnlyWhileKillAuraHasTarget", false);
       this.targetSelectionSettings = new TargetSelectionSettings(this, TargetFilterPresets.createCombatFilter());
       this.active = new AtomicBoolean(false);
       this.targetResetTimer = new TimeHelper();
@@ -206,7 +208,12 @@ public class AutoBlock extends Module implements ClickListener, PacketDelayListe
    }
 
    private boolean canAutoBlock() {
-      return this.isRightClickSatisfied() && this.isHoldingSword() && this.target != null && this.isKillAuraNotBlocking();
+      return this.isRightClickSatisfied()
+         && this.isHoldingSword()
+         && this.target != null
+         && this.isKillAuraNotBlocking()
+         && (!this.onlyWhileKillAuraHasTarget.getValue()
+            || ClientManagers.moduleManager.killAura.isToggled() && ClientManagers.moduleManager.killAura.target != null);
    }
 
    private boolean isKillAuraNotBlocking() {
