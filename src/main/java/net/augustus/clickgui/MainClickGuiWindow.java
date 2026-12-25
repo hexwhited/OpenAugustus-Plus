@@ -1284,20 +1284,36 @@ public class MainClickGuiWindow extends ClickGuiWindow {
          int valueW = (int)titleFont.getStringWidth(valueText);
          int trackW = 150;
          int trackX = right - 80 - trackW;
-         int trackY = y + row.height / 2 - 2;
          double minValue = doubleValue.getMinValue();
          double maxValue = doubleValue.getMaxValue();
          float ratio = maxValue > minValue ? (float)((value - minValue) / (maxValue - minValue)) : 0.0F;
          ratio = Math.max(0.0F, Math.min(1.0F, ratio));
-         shader.drawRoundedRect2((float)trackX, (float)trackY, (float)trackW, 4.0F, 2.0F, 0xFF3D3B3B);
-         if (ratio > 0.0F) {
-            shader.drawRoundedRect2((float)trackX, (float)trackY, (float)Math.max(2.0F, trackW * ratio), 4.0F, 2.0F, NEW_ACCENT);
-         }
-
          float knobHover = this.animateNew(this.newHoverAnimations, "knobHover#" + System.identityHashCode(doubleValue), hovered ? 1.0F : 0.0F, 20.0F);
-         float knobSize = 8.5F + 1.5F * knobHover;
-         float knobX = (float)trackX + (float)trackW * ratio - knobSize / 2.0F;
-         shader.drawRoundedRect2(knobX, (float)(trackY + 2) - knobSize / 2.0F, knobSize, knobSize, knobSize / 2.0F, newColorMix(0xFFE6E3E3, 0xFFFFFFFF, knobHover));
+         if (ClientManagers.moduleManager.clickGui.isClassicStyle()) {
+            int sliderHeight = 16;
+            int sliderY = y + (row.height - sliderHeight) / 2;
+            int borderColor = newColorMix(0xFF4A4848, 0xFF6B6868, Math.max(rowHover, knobHover));
+            shader.drawRoundedRect2((float)trackX, (float)sliderY, (float)trackW, (float)sliderHeight, 3.0F, 0xFF242323);
+            shader.drawRoundedOutline2(
+               (float)trackX + 0.5F, (float)sliderY + 0.5F, (float)trackW - 1.0F, (float)sliderHeight - 1.0F, 2.5F, 1.0F, borderColor
+            );
+            if (ratio > 0.0F) {
+               float fillWidth = Math.max(1.0F, (float)(trackW - 4) * ratio);
+               shader.drawRoundedRect2(
+                  (float)(trackX + 2), (float)(sliderY + 2), fillWidth, (float)(sliderHeight - 4), 1.5F, newColorMix(NEW_ACCENT, 0xFF58B4EC, knobHover)
+               );
+            }
+         } else {
+            int trackY = y + row.height / 2 - 2;
+            shader.drawRoundedRect2((float)trackX, (float)trackY, (float)trackW, 4.0F, 2.0F, 0xFF3D3B3B);
+            if (ratio > 0.0F) {
+               shader.drawRoundedRect2((float)trackX, (float)trackY, (float)Math.max(2.0F, trackW * ratio), 4.0F, 2.0F, NEW_ACCENT);
+            }
+
+            float knobSize = 8.5F + 1.5F * knobHover;
+            float knobX = (float)trackX + (float)trackW * ratio - knobSize / 2.0F;
+            shader.drawRoundedRect2(knobX, (float)(trackY + 2) - knobSize / 2.0F, knobSize, knobSize, knobSize / 2.0F, newColorMix(0xFFE6E3E3, 0xFFFFFFFF, knobHover));
+         }
          boolean editing = this.newEditingDouble == doubleValue;
          int valueHitLeft = right - 86;
          boolean valueHovered = newInside(valueHitLeft, y, right + 4, y + row.height, mouseX, mouseY);

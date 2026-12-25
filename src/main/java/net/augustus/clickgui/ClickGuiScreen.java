@@ -419,6 +419,13 @@ public class ClickGuiScreen extends GuiScreen {
       int selectedIndex = this.getNewDockSelectedIndex();
       float factor = (float)(1.0 - Math.exp(-17.0 * (double)dt));
       RoundRectShader shader = RoundRectShader.getInstance();
+      ClickGui clickGui = ClientManagers.moduleManager.clickGui;
+      float dockFadeAlpha = !clickGui.animationFade.getValue() || this.screenProgress >= 1.0F
+         ? 1.0F
+         : ClickGuiWindow.easeFade(this.screenProgress, !this.closingScreen);
+      boolean dockFadeVisible = dockFadeAlpha > 0.0F;
+      BlurShadowManager.enableOneShotPass(dockFadeVisible && clickGui.clickGui.isBlurActive(), dockFadeVisible && clickGui.clickGui.isShadowActive());
+      BlurShadowManager.submitRenderTask(false, pass -> this.renderNewDockBackgroundPass(left, top, width, height, pass, dockFadeAlpha));
 
       for (int i = 0; i < this.dockWindows.length; i++) {
          float hoverTarget = i == hovered ? 1.0F : 0.0F;
@@ -429,13 +436,6 @@ public class ClickGuiScreen extends GuiScreen {
          NEW_DOCK_SELECTED.put(i, approachDockValue(NEW_DOCK_SELECTED.getOrDefault(i, 0.0F), selectedTarget, factor));
       }
 
-      for (int layer = 3; layer >= 1; layer--) {
-         shader.drawRoundedRect2(
-            (float)(left - layer), (float)(top - layer + 2), (float)(width + layer * 2), (float)(height + layer * 2), (float)(NEW_DOCK_RADIUS + layer), 0x13000000
-         );
-      }
-
-      shader.drawRoundedRect2((float)left, (float)top, (float)width, (float)height, (float)NEW_DOCK_RADIUS, NEW_DOCK_BG);
       shader.drawRoundedOutline2(
          (float)left + 0.5F, (float)top + 0.5F, (float)width - 1.0F, (float)height - 1.0F, (float)NEW_DOCK_RADIUS - 0.5F, 1.0F, 0x26FFFFFF
       );
@@ -482,6 +482,17 @@ public class ClickGuiScreen extends GuiScreen {
       }
 
       GlStateManager.popMatrix();
+   }
+
+   private void renderNewDockBackgroundPass(int left, int top, int width, int height, ShaderRenderPass pass, float alphaScale) {
+      if (pass == ShaderRenderPass.SHADOW) {
+         int shadowColor = ColorUtil.scaleAlpha(ClientManagers.moduleManager.clickGui.clickGui.resolveShadowColor(Color.black.getRGB()), alphaScale);
+         RenderUtil.drawRoundedRect((float)left, (float)top, (float)(left + width), (float)(top + height), (float)NEW_DOCK_RADIUS, (byte)1, shadowColor);
+      } else {
+         RenderUtil.drawRoundedRect2(
+            (float)left, (float)top, (float)(left + width), (float)(top + height), (float)NEW_DOCK_RADIUS, (byte)1, new Color(NEW_DOCK_BG)
+         );
+      }
    }
 
    private void drawNewDockIcon(int index, float centerX, float centerY, int color, float scale) {
