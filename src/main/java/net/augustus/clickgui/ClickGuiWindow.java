@@ -145,6 +145,10 @@ public class ClickGuiWindow extends AbstractFeature implements MC {
       return this.openProgress < 1.0F;
    }
 
+   public float getOpenProgress() {
+      return this.openProgress;
+   }
+
    public float getFadeAlpha() {
       return ClientManagers.moduleManager.clickGui.animationFade.getValue() ? easeFade(this.openProgress, this.opening) : 1.0F;
    }

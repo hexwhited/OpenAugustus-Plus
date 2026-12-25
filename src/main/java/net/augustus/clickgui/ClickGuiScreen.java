@@ -327,10 +327,9 @@ public class ClickGuiScreen extends GuiScreen {
          if (!closing) {
             WindowFadeRenderer.clearSnapshot(window);
          } else if (window.isRendered() && !WindowFadeRenderer.hasSnapshot(window)) {
-            float captureFade = window.getFadeAlpha();
             int captureX = window.getX();
             int captureY = window.getY();
-            WindowFadeRenderer.captureSnapshot(window, captureFade, captureX, captureY, () -> window.drawWindow(mouseX, mouseY, partialTicks));
+            WindowFadeRenderer.captureSnapshot(window, 1.0F, captureX, captureY, () -> window.drawWindow(mouseX, mouseY, partialTicks));
          }
       }
    }
@@ -343,7 +342,6 @@ public class ClickGuiScreen extends GuiScreen {
          return;
       }
 
-      this.captureClosingSnapshots(mouseX, mouseY, partialTicks);
       this.glStateSaver2.setAlpha(false);
       TextFieldComponent.anyFieldFocused = false;
       BlurShadowManager.disableGuiLayer();
@@ -357,6 +355,7 @@ public class ClickGuiScreen extends GuiScreen {
          }
       }
 
+      this.captureClosingSnapshots(mouseX, mouseY, partialTicks);
       if (anyVisible) {
          RenderGuiBackgroundListener.onRenderGuiBackground2(this);
       }
@@ -592,15 +591,23 @@ public class ClickGuiScreen extends GuiScreen {
    }
 
    private void drawAnimatedWindow(ClickGuiWindow window, int mouseX, int mouseY, float partialTicks) {
-      if (!window.isRendered() || !window.isAnimating()) {
-         window.drawWindow(mouseX, mouseY, partialTicks);
+      if (!window.isRendered() || this.closingScreen && window.getOpenProgress() <= 0.0F) {
          return;
       }
 
       if (window instanceof MainClickGuiWindow && WindowFadeRenderer.hasSnapshot(window)) {
          float fadeAlpha = window.getFadeAlpha();
+         if (fadeAlpha <= 0.001F) {
+            return;
+         }
+
          window.queueBackgroundEffects(fadeAlpha);
          WindowFadeRenderer.renderSnapshot(window, fadeAlpha, window.getX(), window.getY());
+         return;
+      }
+
+      if (!window.isAnimating()) {
+         window.drawWindow(mouseX, mouseY, partialTicks);
          return;
       }
 
