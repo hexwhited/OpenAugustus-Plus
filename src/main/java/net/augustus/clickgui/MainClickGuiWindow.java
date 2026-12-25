@@ -12,7 +12,10 @@ import net.augustus.render.RenderUtil;
 import net.augustus.render.WindowFadeRenderer;
 import net.augustus.settings.BooleanValue;
 import net.augustus.settings.DoubleValue;
+import net.augustus.settings.MultiModeSetting;
+import net.augustus.settings.MultiOptionSetting;
 import net.augustus.settings.RangeSetting;
+import net.augustus.settings.SelectableOption;
 import net.augustus.settings.Setting;
 import net.augustus.settings.SettingChangeListener;
 import net.augustus.settings.SettingVisibilityRegistry;
@@ -124,6 +127,8 @@ public class MainClickGuiWindow extends ClickGuiWindow {
    private static final int HIT_CONFIG_LOAD = 22;
    private static final int HIT_CONFIG_SAVE = 23;
    private static final int HIT_DOUBLE_VALUE = 24;
+   private static final int HIT_MULTI_OPTION = 25;
+   private static final int HIT_MULTI_TOGGLE = 26;
    private final ArrayList newHitTargets = new ArrayList();
    private final ArrayList newSettingRows = new ArrayList();
    private final Map<DoubleValue, RangeSetting> newRangeSettingOwners = new HashMap<>();
@@ -158,6 +163,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
    private final HashMap newSwitchAnimations = new HashMap();
    private final HashMap newGroupAnimations = new HashMap();
    private final HashMap newStringExpanded = new HashMap();
+   private final HashMap newMultiExpanded = new HashMap();
    private final HashMap newHoverAnimations = new HashMap();
    private final HashMap newSliderAnimations = new HashMap();
    private long newLastFrameNanos;
@@ -213,12 +219,24 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       return this.animateExpandable(setting, this.isNewStringExpanded(setting));
    }
 
+   private float animateMultiExpansion(Setting setting) {
+      return this.animateExpandable(setting, this.isNewMultiExpanded(setting));
+   }
+
    private boolean isNewStringExpanded(StringValue setting) {
       return Boolean.TRUE.equals(this.newStringExpanded.get(setting));
    }
 
    private void toggleNewStringExpanded(StringValue setting) {
       this.newStringExpanded.put(setting, !this.isNewStringExpanded(setting));
+   }
+
+   private boolean isNewMultiExpanded(Setting setting) {
+      return Boolean.TRUE.equals(this.newMultiExpanded.get(setting));
+   }
+
+   private void toggleNewMultiExpanded(Setting setting) {
+      this.newMultiExpanded.put(setting, !this.isNewMultiExpanded(setting));
    }
 
    private float animateExpandable(Object key, boolean expanded) {
@@ -330,8 +348,8 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       final int height;
       final int depth;
       final float groupExpansion;
-      final boolean stringHeader;
-      final boolean stringOptions;
+      final boolean panelHeader;
+      final boolean panelOptions;
       int y;
       int clipTop = -1;
       int clipBottom = Integer.MAX_VALUE;
@@ -340,14 +358,14 @@ public class MainClickGuiWindow extends ClickGuiWindow {
          this(setting, indent, height, groupExpansion, false, false);
       }
 
-      NewSettingRow(Setting setting, int indent, int height, float groupExpansion, boolean stringHeader, boolean stringOptions) {
+      NewSettingRow(Setting setting, int indent, int height, float groupExpansion, boolean panelHeader, boolean panelOptions) {
          this.setting = setting;
          this.indent = indent;
          this.height = Math.max(1, height);
          this.depth = Math.max(0, indent / 16);
          this.groupExpansion = newClamp01(groupExpansion);
-         this.stringHeader = stringHeader;
-         this.stringOptions = stringOptions;
+         this.panelHeader = panelHeader;
+         this.panelOptions = panelOptions;
       }
    }
 
@@ -1084,8 +1102,13 @@ public class MainClickGuiWindow extends ClickGuiWindow {
             this.drawNewSettingRow(row, contentX + row.indent + panelSlideX, contentRight + panelSlideX, rowY, mouseX, mouseY);
             if (rowClipped) {
                this.applyNewSettingsClip();
-               while (this.newHitTargets.size() > hitCountBefore) {
-                  this.newHitTargets.remove(this.newHitTargets.size() - 1);
+               boolean blockPanelHits = row.panelOptions && row.groupExpansion < 0.999F;
+               for (int hitIndex = this.newHitTargets.size() - 1; hitIndex >= hitCountBefore; hitIndex--) {
+                  NewHitTarget hit = (NewHitTarget)this.newHitTargets.get(hitIndex);
+                  boolean verticallyVisible = !blockPanelHits && hit.y1 >= visibleTop && hit.y2 <= visibleBottom;
+                  if (!verticallyVisible) {
+                     this.newHitTargets.remove(hitIndex);
+                  }
                }
             }
 
@@ -1225,6 +1248,110 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       return lines * 30 + 6;
    }
 
+   private int getNewMultiOptionCount(Setting setting) {
+      if (setting instanceof MultiOptionSetting) {
+         SelectableOption[] options = ((MultiOptionSetting)setting).getOptions();
+         return options == null ? 0 : options.length;
+      } else {
+         return setting instanceof MultiModeSetting ? ((MultiModeSetting)setting).getSubModeCount() : 0;
+      }
+   }
+
+   private String getNewMultiOptionName(Setting setting, int index) {
+      if (setting instanceof MultiOptionSetting) {
+         SelectableOption[] options = ((MultiOptionSetting)setting).getOptions();
+         return options == null || index < 0 || index >= options.length || options[index] == null ? "" : options[index].getName();
+      } else {
+         return setting instanceof MultiModeSetting ? ((MultiModeSetting)setting).getSubModeName(index) : "";
+      }
+   }
+
+   private boolean isNewMultiOptionVisible(Setting setting, int index) {
+      if (setting instanceof MultiOptionSetting) {
+         SelectableOption[] options = ((MultiOptionSetting)setting).getOptions();
+         if (options == null || index < 0 || index >= options.length || options[index] == null || !options[index].isVisible()) {
+            return false;
+         }
+
+         String name = options[index].getName();
+         return name != null && !name.isEmpty();
+      } else if (setting instanceof MultiModeSetting) {
+         String name = ((MultiModeSetting)setting).getSubModeName(index);
+         return name != null && !name.isEmpty();
+      } else {
+         return false;
+      }
+   }
+
+   private boolean isNewMultiOptionSelected(Setting setting, int index) {
+      if (setting instanceof MultiOptionSetting) {
+         SelectableOption[] options = ((MultiOptionSetting)setting).getOptions();
+         return options != null && index >= 0 && index < options.length && options[index] != null && options[index].isSelected();
+      } else {
+         return setting instanceof MultiModeSetting && ((MultiModeSetting)setting).isSubModeEnabled(index);
+      }
+   }
+
+   private void toggleNewMultiOption(Setting setting, int index) {
+      if (setting instanceof MultiOptionSetting) {
+         ((MultiOptionSetting)setting).toggleOption(index);
+      } else if (setting instanceof MultiModeSetting) {
+         ((MultiModeSetting)setting).toggleSubMode(index);
+      }
+   }
+
+   private String getNewMultiSummary(Setting setting) {
+      int count = this.getNewMultiOptionCount(setting);
+      int selectedCount = 0;
+      String singleName = null;
+      for (int i = 0; i < count; i++) {
+         if (this.isNewMultiOptionVisible(setting, i) && this.isNewMultiOptionSelected(setting, i)) {
+            selectedCount++;
+            singleName = SettingNameManager.displayOption(setting, this.getNewMultiOptionName(setting, i));
+         }
+      }
+
+      if (selectedCount == 0) {
+         return "None";
+      } else {
+         return selectedCount == 1 && singleName != null ? singleName : selectedCount + " selected";
+      }
+   }
+
+   private int getNewMultiOptionsHeight(Setting setting, int availableWidth) {
+      int count = this.getNewMultiOptionCount(setting);
+      if (count <= 0) {
+         return 0;
+      }
+
+      CustomFontUtil body = FontManager.rubikGuiBody;
+      int contentWidth = Math.max(60, availableWidth - 4);
+      int lines = 0;
+      int x = 0;
+      int visibleCount = 0;
+
+      for (int i = 0; i < count; i++) {
+         if (!this.isNewMultiOptionVisible(setting, i)) {
+            continue;
+         }
+
+         String display = SettingNameManager.displayOption(setting, this.getNewMultiOptionName(setting, i));
+         int width = Math.min(contentWidth, Math.max(34, (int)body.getStringWidth(display) + 18));
+         if (lines == 0) {
+            lines = 1;
+            x = 0;
+         } else if (x > 0 && x + width > contentWidth) {
+            lines++;
+            x = 0;
+         }
+
+         x += width + 6;
+         visibleCount++;
+      }
+
+      return visibleCount == 0 ? 0 : lines * 30 + 6;
+   }
+
    private int layoutNewSettingRows(Module module) {
       this.newSettingRows.clear();
       this.newRangeSettingOwners.clear();
@@ -1315,6 +1442,32 @@ public class MainClickGuiWindow extends ClickGuiWindow {
          row.y = y;
          rows.add(row);
          return rowHeight;
+      } else if (setting instanceof MultiOptionSetting || setting instanceof MultiModeSetting) {
+         int availableWidth = Math.max(120, this.getWidth() - NEW_SIDEBAR_WIDTH - 16 - 26 - indent);
+         boolean expanded = this.isNewMultiExpanded(setting);
+         float expansion = this.animateMultiExpansion(setting);
+         int headerHeight = NEW_ROW_HEIGHT;
+         NewSettingRow header = new NewSettingRow(setting, indent, headerHeight, expansion, true, false);
+         header.y = y;
+         rows.add(header);
+         int childStart = y + headerHeight;
+         int childIndex = rows.size();
+         int optionsHeight = this.getNewMultiOptionsHeight(setting, availableWidth);
+         if (optionsHeight > 0 && (expanded || expansion > 0.0005F)) {
+            NewSettingRow optionsRow = new NewSettingRow(setting, indent, optionsHeight, expansion, false, true);
+            optionsRow.y = childStart;
+            rows.add(optionsRow);
+         }
+
+         int visibleHeight = optionsHeight <= 0 ? 0 : Math.max(0, Math.min(optionsHeight, Math.round((float)optionsHeight * expansion)));
+         int clipBottom = childStart + visibleHeight;
+         for (int i = childIndex; i < rows.size(); i++) {
+            NewSettingRow child = (NewSettingRow)rows.get(i);
+            child.clipTop = child.clipTop < 0 ? childStart : Math.max(child.clipTop, childStart);
+            child.clipBottom = Math.min(child.clipBottom, clipBottom);
+         }
+
+         return headerHeight + visibleHeight;
       } else if (setting instanceof RangeSetting) {
          RangeSetting rangeSetting = (RangeSetting)setting;
          this.newRangeSettingOwners.put(rangeSetting.min, rangeSetting);
@@ -1454,7 +1607,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       int immediateGuideX = baseLeft + (row.depth - 1) * 16 + 6;
       int targetX = left + 1;
       int tickY = y + row.height / 2 - (row.setting instanceof SettingGroup ? 2 : 0);
-      if (targetX > immediateGuideX && !row.stringOptions) {
+      if (targetX > immediateGuideX && !row.panelOptions) {
          shader.drawRoundedRect2(
             (float)immediateGuideX, (float)tickY, (float)(targetX - immediateGuideX), 1.0F, 0.0F, newWithAlpha(0xFFD8A444, 0.30F)
          );
@@ -1466,8 +1619,14 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       CustomFontUtil body = FontManager.rubikGuiBody;
       RoundRectShader shader = RoundRectShader.getInstance();
       this.drawNewHierarchyGuides(row, left, y);
-      if (row.stringOptions && setting instanceof StringValue) {
+      if (row.panelOptions && setting instanceof StringValue) {
          this.drawNewStringOptions((StringValue)setting, left, right, y, mouseX, mouseY);
+         this.drawNewSettingDivider(row, left, right, y);
+         return;
+      }
+
+      if (row.panelOptions && (setting instanceof MultiOptionSetting || setting instanceof MultiModeSetting)) {
+         this.drawNewMultiOptions(setting, left, right, y, mouseX, mouseY);
          this.drawNewSettingDivider(row, left, right, y);
          return;
       }
@@ -1594,7 +1753,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
          this.newHitTargets.add(new NewHitTarget(HIT_DOUBLE_VALUE, valueHitLeft, y, right + 4, y + row.height, doubleValue));
       } else if (setting instanceof StringValue) {
          StringValue stringValue = (StringValue)setting;
-         if (row.stringHeader) {
+         if (row.panelHeader) {
             this.drawNewStringHeader(stringValue, row, left, right, y, rowHover, rowHovered, mouseX, mouseY);
             if (row.groupExpansion <= 0.001F) {
                this.drawNewSettingDivider(row, left, right, y);
@@ -1641,6 +1800,19 @@ public class MainClickGuiWindow extends ClickGuiWindow {
             this.newHitTargets.add(new NewHitTarget(HIT_STRING, pillX, pillY, pillX + widths[i], pillY + pillH, stringValue, options[i]));
             pillX += widths[i] + gap;
          }
+      } else if (setting instanceof MultiOptionSetting || setting instanceof MultiModeSetting) {
+         if (row.panelHeader) {
+            this.drawNewMultiHeader(setting, row, left, right, y, rowHover, mouseX, mouseY);
+            if (row.groupExpansion <= 0.001F) {
+               this.drawNewSettingDivider(row, left, right, y);
+            }
+
+            return;
+         }
+
+         setting.setRenderFont(FontManager.consolas30);
+         setting.render(mouseX, mouseY, left, y + 4, right - left, row.height, FontManager.consolas30, true);
+         this.newHitTargets.add(new NewHitTarget(HIT_FALLBACK, left, y, right, y + row.height, setting));
       } else {
          setting.setRenderFont(FontManager.consolas30);
          setting.render(mouseX, mouseY, left, y + 4, right - left, row.height, FontManager.consolas30, true);
@@ -1783,6 +1955,87 @@ public class MainClickGuiWindow extends ClickGuiWindow {
          shader.drawRoundedRect2((float)pillX, (float)pillY, (float)pillW, (float)pillH, 6.0F, pillFill);
          titleFont.drawString(option, pillX + (pillW - (int)titleFont.getStringWidth(option)) / 2, pillY + (pillH - (int)titleFont.getFontHeight()) / 2 + 1, pillText);
          this.newHitTargets.add(new NewHitTarget(HIT_STRING, pillX, pillY, pillX + pillW, pillY + pillH, stringValue, options[i]));
+         pillX += pillW + 6;
+      }
+   }
+
+   private void drawNewMultiHeader(Setting setting, NewSettingRow row, int left, int right, int y, float rowHover, int mouseX, int mouseY) {
+      CustomFontUtil titleFont = FontManager.rubikGuiBody;
+      RoundRectShader shader = RoundRectShader.getInstance();
+      String label = setting.getDisplayName();
+      int labelX = left + 2;
+      int textY = y + (row.height - (int)titleFont.getFontHeight()) / 2 + 1;
+      titleFont.drawString(label, labelX, textY, newColorMix(NEW_TEXT, 0xFFFFFFFF, rowHover));
+
+      String summary = this.getNewMultiSummary(setting);
+      boolean empty = "None".equals(summary);
+      int arrowRight = right - 6;
+      int arrowCx = arrowRight - 5;
+      int arrowCy = y + row.height / 2 - 1;
+      int pillH = 24;
+      int pillY = y + (row.height - pillH) / 2;
+      int valueRight = arrowCx - 12;
+      int valueMaxWidth = Math.max(40, valueRight - (labelX + (int)titleFont.getStringWidth(label) + 12) - 8);
+      String valueText = this.trimToWidth(titleFont, summary, valueMaxWidth);
+      int valueW = (int)titleFont.getStringWidth(valueText);
+      int pillW = Math.min(valueMaxWidth + 16, valueW + 16);
+      int pillX = valueRight - pillW;
+      int pillFill = empty ? newWithAlpha(0xFFA09C9C, 0.13F + 0.07F * rowHover) : newWithAlpha(NEW_ACCENT, 0.16F + 0.1F * rowHover);
+      int pillTextColor = empty ? newColorMix(NEW_MUTED, 0xFFE8E4E4, rowHover) : newColorMix(NEW_ACCENT, 0xFF6BC2F5, rowHover);
+      shader.drawRoundedRect2((float)pillX, (float)pillY, (float)pillW, (float)pillH, 6.0F, pillFill);
+      titleFont.drawString(valueText, pillX + (pillW - valueW) / 2, pillY + (pillH - (int)titleFont.getFontHeight()) / 2 + 1, pillTextColor);
+
+      int arrowColor = newColorMix(0xFF9A9797, 0xFFE8E4E4, rowHover);
+      GL11.glPushMatrix();
+      GL11.glTranslatef((float)arrowCx, (float)arrowCy, 0.0F);
+      GL11.glRotatef(90.0F * row.groupExpansion, 0.0F, 0.0F, 1.0F);
+      RenderUtil.drawLine2(-2, -3, 2, 0, 1.4F, arrowColor);
+      RenderUtil.drawLine2(2, 0, -2, 3, 1.4F, arrowColor);
+      GL11.glPopMatrix();
+
+      if (setting.hasDescription() && newInside(labelX, y, labelX + (int)titleFont.getStringWidth(label), y + row.height, mouseX, mouseY)) {
+         this.newHoverDescription = setting;
+         this.newHoverDescriptionText = setting.getDescription();
+      }
+
+      this.newHitTargets.add(new NewHitTarget(HIT_MULTI_TOGGLE, left, y, right + 4, y + row.height, setting));
+   }
+
+   private void drawNewMultiOptions(Setting setting, int left, int right, int y, int mouseX, int mouseY) {
+      CustomFontUtil titleFont = FontManager.rubikGuiBody;
+      RoundRectShader shader = RoundRectShader.getInstance();
+      int count = this.getNewMultiOptionCount(setting);
+      int chipsX = left + 2;
+      int maxRight = right - 2;
+      int contentWidth = Math.max(60, maxRight - chipsX);
+      int pillH = 24;
+      int pillY = y + 4;
+      int pillX = chipsX;
+
+      for (int i = 0; i < count; i++) {
+         if (!this.isNewMultiOptionVisible(setting, i)) {
+            continue;
+         }
+
+         String rawName = this.getNewMultiOptionName(setting, i);
+         String option = SettingNameManager.displayOption(setting, rawName);
+         int pillW = Math.min(contentWidth, Math.max(34, (int)titleFont.getStringWidth(option) + 18));
+         if (pillX > chipsX && pillX + pillW > maxRight) {
+            pillX = chipsX;
+            pillY += 30;
+         }
+
+         boolean selected = this.isNewMultiOptionSelected(setting, i);
+         boolean hovered = newInside(pillX, pillY, pillX + pillW, pillY + pillH, mouseX, mouseY);
+         String animKey = "multiPill#" + System.identityHashCode(setting) + "#" + i;
+         float hover = this.animateNew(this.newHoverAnimations, "multiPillHover#" + System.identityHashCode(setting) + "#" + i, hovered ? 1.0F : 0.0F, 18.0F);
+         float selection = this.animateNew(this.newSwitchAnimations, animKey, selected ? 1.0F : 0.0F, 16.0F);
+         int baseFill = newColorMix(0xFF323131, 0xFF444242, hover);
+         int pillFill = newColorMix(baseFill, NEW_ACCENT, selection);
+         int pillText = newColorMix(0xFFC9C6C6, 0xFFFFFFFF, selection);
+         shader.drawRoundedRect2((float)pillX, (float)pillY, (float)pillW, (float)pillH, 6.0F, pillFill);
+         titleFont.drawString(option, pillX + (pillW - (int)titleFont.getStringWidth(option)) / 2, pillY + (pillH - (int)titleFont.getFontHeight()) / 2 + 1, pillText);
+         this.newHitTargets.add(new NewHitTarget(HIT_MULTI_OPTION, pillX, pillY, pillX + pillW, pillY + pillH, setting, String.valueOf(i)));
          pillX += pillW + 6;
       }
    }
@@ -2995,6 +3248,26 @@ public class MainClickGuiWindow extends ClickGuiWindow {
                   stringValue.notifyUserChanged();
                   stringValue.setSelectedValue(hit.text);
                   ClientSounds.playSound(ClientSounds.AUGUSTUS_TEXTURE);
+               }
+            }
+
+            return true;
+         case HIT_MULTI_TOGGLE:
+            if (button == 0) {
+               Setting multiSetting = (Setting)hit.target;
+               this.toggleNewMultiExpanded(multiSetting);
+               ClientSounds.playSound(ClientSounds.AUGUSTUS_TEXTURE);
+            }
+
+            return true;
+         case HIT_MULTI_OPTION:
+            if (button == 0) {
+               Setting multiSetting = (Setting)hit.target;
+               try {
+                  int optionIndex = Integer.parseInt(hit.text);
+                  this.toggleNewMultiOption(multiSetting, optionIndex);
+                  ClientSounds.playSound(ClientSounds.AUGUSTUS_TEXTURE);
+               } catch (NumberFormatException var11) {
                }
             }
 
