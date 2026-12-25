@@ -205,8 +205,13 @@ public class MainClickGuiWindow extends ClickGuiWindow {
    }
 
    private float animateGroupExpansion(SettingGroup group) {
-      long now = System.nanoTime();
       float target = group.isExpanded() ? 1.0F : 0.0F;
+      if (!ClientManagers.moduleManager.clickGui.animation.getValue()) {
+         this.newGroupAnimations.remove(group);
+         return target;
+      }
+
+      long now = System.nanoTime();
       NewGroupAnimation animation = (NewGroupAnimation)this.newGroupAnimations.get(group);
       if (animation == null) {
          this.newGroupAnimations.put(group, new NewGroupAnimation(target, now));
