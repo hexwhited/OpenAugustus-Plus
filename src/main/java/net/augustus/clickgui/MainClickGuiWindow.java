@@ -11,6 +11,7 @@ import net.augustus.font.FontManager;
 import net.augustus.render.RenderUtil;
 import net.augustus.settings.BooleanValue;
 import net.augustus.settings.DoubleValue;
+import net.augustus.settings.RangeSetting;
 import net.augustus.settings.Setting;
 import net.augustus.settings.SettingChangeListener;
 import net.augustus.settings.SettingVisibilityRegistry;
@@ -124,6 +125,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
    private static final int HIT_DOUBLE_VALUE = 24;
    private final ArrayList newHitTargets = new ArrayList();
    private final ArrayList newSettingRows = new ArrayList();
+   private final Map<DoubleValue, RangeSetting> newRangeSettingOwners = new HashMap<>();
    private final SmoothScrollBar newModuleScrollBar = new SmoothScrollBar();
    private final SmoothScrollBar newSettingsScrollBar = new SmoothScrollBar();
    private int newModuleScrollOffset;
@@ -1074,6 +1076,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
    }
 
    private void collectNewSettingRows(Module module, ArrayList rows, int indent) {
+      this.newRangeSettingOwners.clear();
       for (Object object : module.getSettings()) {
          Setting setting = (Setting)object;
          if (this.isNewSettingVisible(setting, module)) {
@@ -1084,9 +1087,21 @@ public class MainClickGuiWindow extends ClickGuiWindow {
                   this.collectNewGroupChildren(group, module, rows, indent + 16);
                }
             } else {
-               rows.add(new NewSettingRow(setting, indent, this.getNewSettingHeight(setting, indent)));
+               this.addNewSettingRows(setting, rows, indent);
             }
          }
+      }
+   }
+
+   private void addNewSettingRows(Setting setting, ArrayList rows, int indent) {
+      if (setting instanceof RangeSetting) {
+         RangeSetting rangeSetting = (RangeSetting)setting;
+         this.newRangeSettingOwners.put(rangeSetting.min, rangeSetting);
+         this.newRangeSettingOwners.put(rangeSetting.max, rangeSetting);
+         rows.add(new NewSettingRow(rangeSetting.min, indent, NEW_ROW_HEIGHT));
+         rows.add(new NewSettingRow(rangeSetting.max, indent, NEW_ROW_HEIGHT));
+      } else {
+         rows.add(new NewSettingRow(setting, indent, this.getNewSettingHeight(setting, indent)));
       }
    }
 
@@ -1102,7 +1117,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
                   this.collectNewGroupChildren(childGroup, module, rows, indent + 16);
                }
             } else {
-               rows.add(new NewSettingRow(setting, indent, this.getNewSettingHeight(setting, indent)));
+               this.addNewSettingRows(setting, rows, indent);
             }
          }
       }
@@ -2107,8 +2122,28 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       value = Math.max(setting.getMinValue(), Math.min(setting.getMaxValue(), value));
       if (Math.abs(value - setting.getValue()) > 1.0E-9) {
          setting.setValue(value);
+         this.syncNewRangeSetting(setting);
          setting.notifyValueChanged();
          setting.notifyUserChanged();
+      }
+   }
+
+   private void syncNewRangeSetting(DoubleValue changedSetting) {
+      RangeSetting rangeSetting = this.newRangeSettingOwners.get(changedSetting);
+      if (rangeSetting == null) {
+         return;
+      }
+
+      if (changedSetting == rangeSetting.min) {
+         rangeSetting.setMinValue(changedSetting.getValue());
+         if (rangeSetting.getMinValue() > rangeSetting.getMaxValue()) {
+            rangeSetting.setMaxValue(changedSetting.getValue());
+         }
+      } else if (changedSetting == rangeSetting.max) {
+         rangeSetting.setMaxValue(changedSetting.getValue());
+         if (rangeSetting.getMaxValue() < rangeSetting.getMinValue()) {
+            rangeSetting.setMinValue(changedSetting.getValue());
+         }
       }
    }
 
@@ -2202,6 +2237,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
          rounded = Math.max(setting.getMinValue(), Math.min(setting.getMaxValue(), rounded));
          if (Math.abs(rounded - setting.getValue()) > 1.0E-9) {
             setting.setValue(rounded);
+            this.syncNewRangeSetting(setting);
             setting.notifyValueChanged();
             setting.notifyUserChanged();
          }
