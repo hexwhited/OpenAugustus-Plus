@@ -602,7 +602,7 @@ public class ClickGuiScreen extends GuiScreen {
          }
 
          window.queueBackgroundEffects(fadeAlpha);
-         WindowFadeRenderer.renderSnapshot(window, fadeAlpha, window.getX(), window.getY());
+         WindowFadeRenderer.renderSnapshot(window, fadeAlpha, window.getX(), window.getY(), window.getWidth(), window.getHeight());
          return;
       }
 

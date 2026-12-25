@@ -135,7 +135,7 @@ public final class WindowFadeRenderer implements MC {
       }
    }
 
-   public static void renderSnapshot(Object key, float fadeAlpha, int currentX, int currentY) {
+   public static void renderSnapshot(Object key, float fadeAlpha, int currentX, int currentY, int width, int height) {
       Snapshot snapshot = snapshots.get(key);
       if (snapshot == null || !snapshot.valid || snapshot.framebuffer == null || fadeAlpha <= 0.0F) {
          return;
@@ -146,6 +146,21 @@ public final class WindowFadeRenderer implements MC {
          return;
       }
 
+      int offsetX = currentX - snapshot.captureX;
+      int offsetY = currentY - snapshot.captureY;
+      Framebuffer main = mc.getFramebuffer();
+      boolean canBufferFade = alpha < 0.999F
+         && OpenGlHelper.isFramebufferEnabled()
+         && FramebufferStack.getCurrentFramebuffer() == main.framebufferObject;
+      if (!canBufferFade) {
+         drawSnapshotTexture(snapshot, offsetX, offsetY, alpha);
+         return;
+      }
+
+      render(alpha, currentX, currentY, width, height, () -> drawSnapshotTexture(snapshot, offsetX, offsetY, 1.0F));
+   }
+
+   private static void drawSnapshotTexture(Snapshot snapshot, int offsetX, int offsetY, float directAlpha) {
       Framebuffer source = snapshot.framebuffer;
       boolean blend = GL11.glIsEnabled(GL11.GL_BLEND);
       boolean alphaTest = GL11.glIsEnabled(GL11.GL_ALPHA_TEST);
@@ -155,20 +170,27 @@ public final class WindowFadeRenderer implements MC {
       int dstRgb = GL11.glGetInteger(GL_BLEND_DST_RGB);
       int srcAlpha = GL11.glGetInteger(GL_BLEND_SRC_ALPHA);
       int dstAlpha = GL11.glGetInteger(GL_BLEND_DST_ALPHA);
-      int offsetX = currentX - snapshot.captureX;
-      int offsetY = currentY - snapshot.captureY;
       try {
          setScissor(false);
          setDepth(false);
          setAlphaTest(false);
          setBlend(true);
-         setBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+         if (directAlpha >= 0.999F) {
+            setBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+            GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);
+            GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+         } else {
+            // Fallback when a temporary framebuffer is unavailable. Source alpha is scaled by
+            // the vertex colour, which keeps bright text from flashing while the window fades.
+            setBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            GlStateManager.color(1.0F, 1.0F, 1.0F, directAlpha);
+            GL11.glColor4f(1.0F, 1.0F, 1.0F, directAlpha);
+         }
+
          OpenGlHelper.glUseProgram(0);
          GlStateManager.setActiveTexture(OpenGlHelper.defaultTexUnit);
          GlStateManager.enableTexture2D();
          GL11.glEnable(GL11.GL_TEXTURE_2D);
-         GlStateManager.color(1.0F, 1.0F, 1.0F, alpha);
-         GL11.glColor4f(1.0F, 1.0F, 1.0F, alpha);
          GlStateManager.bindTexture(source.framebufferTexture);
          GL11.glBindTexture(GL11.GL_TEXTURE_2D, source.framebufferTexture);
          float textureWidth = (float)source.framebufferTextureWidth;
