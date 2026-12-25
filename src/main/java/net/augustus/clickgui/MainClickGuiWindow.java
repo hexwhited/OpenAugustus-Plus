@@ -48,6 +48,7 @@ import net.augustus.settings.SettingNameManager;
 import net.augustus.utils.TimeHelper;
 import net.minecraft.client.gui.ScaledResolution;
 import net.minecraft.util.ResourceLocation;
+import org.lwjgl.input.Keyboard;
 import org.lwjgl.opengl.GL11;
 
 public class MainClickGuiWindow extends ClickGuiWindow {
@@ -120,6 +121,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
    private static final int HIT_SEARCH_CLEAR = 21;
    private static final int HIT_CONFIG_LOAD = 22;
    private static final int HIT_CONFIG_SAVE = 23;
+   private static final int HIT_DOUBLE_VALUE = 24;
    private final ArrayList newHitTargets = new ArrayList();
    private final ArrayList newSettingRows = new ArrayList();
    private final SmoothScrollBar newModuleScrollBar = new SmoothScrollBar();
@@ -130,6 +132,14 @@ public class MainClickGuiWindow extends ClickGuiWindow {
    private boolean newMoreMenuOpen;
    private Module newMenuModule;
    private DoubleValue newDraggingDouble;
+   private DoubleValue newEditingDouble;
+   private String newEditingDoubleText = "";
+   private int newEditingDoubleCaret;
+   private int newEditingDoubleSelectionAnchor;
+   private long newEditingDoubleEditTime;
+   private float newEditingDoubleScroll;
+   private DoubleValue newLastDoubleValueClick;
+   private long newLastDoubleValueClickTime;
    private int newDraggingTrackX;
    private int newDraggingTrackW;
    private Setting newActiveSetting;
@@ -1128,6 +1138,69 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       shader.drawRoundedRect2(centerX - 0.9F, (float)y + 5.55F, 1.8F, 3.85F, 0.9F, iconColor);
    }
 
+   private void drawNewDoubleEditor(int right, int y, int rowHeight) {
+      CustomFontUtil body = FontManager.rubikGuiBody;
+      RoundRectShader shader = RoundRectShader.getInstance();
+      int boxWidth = 78;
+      int boxHeight = 24;
+      int boxX = right - boxWidth;
+      int boxY = y + (rowHeight - boxHeight) / 2;
+      shader.drawRoundedRect2((float)boxX, (float)boxY, (float)boxWidth, (float)boxHeight, 6.0F, 0xFF181717);
+      shader.drawRoundedOutline2((float)boxX + 0.5F, (float)boxY + 0.5F, (float)boxWidth - 1.0F, (float)boxHeight - 1.0F, 5.5F, 1.0F, 0xFF3E83AE);
+      String text = this.newEditingDoubleText == null ? "" : this.newEditingDoubleText;
+      int caret = Math.max(0, Math.min(text.length(), this.newEditingDoubleCaret));
+      int anchor = Math.max(0, Math.min(text.length(), this.newEditingDoubleSelectionAnchor));
+      int padding = 8;
+      int textHeight = (int)body.getFontHeight();
+      int textY = boxY + (boxHeight - textHeight) / 2 + 1;
+      double caretPixel = body.getStringWidth(text.substring(0, caret));
+      int contentWidth = boxWidth - padding * 2;
+      float targetScroll = this.newEditingDoubleScroll;
+      if (caretPixel - (double)targetScroll > (double)contentWidth) {
+         targetScroll = (float)(caretPixel - (double)contentWidth);
+      }
+
+      if (caretPixel - (double)targetScroll < 0.0) {
+         targetScroll = (float)caretPixel;
+      }
+
+      targetScroll = Math.max(0.0F, targetScroll);
+      this.newEditingDoubleScroll += (targetScroll - this.newEditingDoubleScroll) * 0.45F;
+      if (Math.abs(targetScroll - this.newEditingDoubleScroll) < 0.3F) {
+         this.newEditingDoubleScroll = targetScroll;
+      }
+
+      int textX = boxX + padding - Math.round(this.newEditingDoubleScroll);
+      int selectionStart = Math.min(caret, anchor);
+      int selectionEnd = Math.max(caret, anchor);
+      GL11.glEnable(GL11.GL_SCISSOR_TEST);
+      RenderUtil.scissorRectScaled(
+         (float)(this.getX() + boxX + padding),
+         (float)(this.getY() + boxY + 1),
+         (float)(this.getX() + boxX + boxWidth - padding),
+         (float)(this.getY() + boxY + boxHeight - 1),
+         1.0
+      );
+      if (selectionStart != selectionEnd) {
+         double selStart = (double)textX + body.getStringWidth(text.substring(0, selectionStart));
+         double selEnd = (double)textX + body.getStringWidth(text.substring(0, selectionEnd));
+         RenderUtil.drawRect(selStart, textY - 1.0, selEnd, textY + textHeight - 1.0, new Color(47, 144, 213, 120).getRGB());
+      }
+
+      if (text.isEmpty()) {
+         body.drawString("0", textX, textY, NEW_MUTED);
+      } else {
+         body.drawString(text, textX, textY, NEW_TEXT);
+      }
+
+      if (selectionStart == selectionEnd && (System.currentTimeMillis() - this.newEditingDoubleEditTime) % 1000L < 550L) {
+         double caretX = (double)textX + caretPixel;
+         RenderUtil.drawRect(caretX, textY - 1.0, caretX + 1.0, textY + textHeight - 1.0, NEW_TEXT);
+      }
+
+      GL11.glDisable(GL11.GL_SCISSOR_TEST);
+   }
+
    private void drawNewSettingRow(NewSettingRow row, int left, int right, int y, int mouseX, int mouseY) {
       Setting setting = row.setting;
       CustomFontUtil body = FontManager.rubikGuiBody;
@@ -1201,7 +1274,6 @@ public class MainClickGuiWindow extends ClickGuiWindow {
          double value = doubleValue.getValue();
          String valueText = decimalPlaces <= 0 ? String.valueOf(Math.round(value)) : String.format(Locale.ROOT, "%." + decimalPlaces + "f", value);
          int valueW = (int)titleFont.getStringWidth(valueText);
-         titleFont.drawString(valueText, right - valueW, textY, newColorMix(0xFFBAB7B7, 0xFFFFFFFF, rowHover));
          int trackW = 150;
          int trackX = right - 80 - trackW;
          int trackY = y + row.height / 2 - 2;
@@ -1218,7 +1290,23 @@ public class MainClickGuiWindow extends ClickGuiWindow {
          float knobSize = 8.5F + 1.5F * knobHover;
          float knobX = (float)trackX + (float)trackW * ratio - knobSize / 2.0F;
          shader.drawRoundedRect2(knobX, (float)(trackY + 2) - knobSize / 2.0F, knobSize, knobSize, knobSize / 2.0F, newColorMix(0xFFE6E3E3, 0xFFFFFFFF, knobHover));
-         this.newHitTargets.add(new NewHitTarget(HIT_DOUBLE, trackX - 8, y, right, y + row.height, doubleValue, null, trackX, trackW));
+         boolean editing = this.newEditingDouble == doubleValue;
+         int valueHitLeft = right - 86;
+         boolean valueHovered = newInside(valueHitLeft, y, right + 4, y + row.height, mouseX, mouseY);
+         float valueHover = this.animateNew(this.newHoverAnimations, "doubleValueHover#" + System.identityHashCode(doubleValue), valueHovered && !editing ? 1.0F : 0.0F, 18.0F);
+         if (editing) {
+            this.drawNewDoubleEditor(right, y, row.height);
+         } else {
+            if (valueHover > 0.01F) {
+               int highlightLeft = right - Math.max(46, valueW) - 8;
+               shader.drawRoundedRect2((float)highlightLeft, (float)(y + (row.height - 24) / 2), (float)(right - highlightLeft), 24.0F, 6.0F, newWithAlpha(0x14FFFFFF, valueHover));
+            }
+
+            titleFont.drawString(valueText, right - valueW, textY, newColorMix(0xFFBAB7B7, 0xFFFFFFFF, Math.max(rowHover, valueHover)));
+         }
+
+         this.newHitTargets.add(new NewHitTarget(HIT_DOUBLE, trackX - 8, y, trackX + trackW + 8, y + row.height, doubleValue, null, trackX, trackW));
+         this.newHitTargets.add(new NewHitTarget(HIT_DOUBLE_VALUE, valueHitLeft, y, right + 4, y + row.height, doubleValue));
       } else if (setting instanceof StringValue) {
          StringValue stringValue = (StringValue)setting;
          String[] options = stringValue.getOptions();
@@ -1528,6 +1616,12 @@ public class MainClickGuiWindow extends ClickGuiWindow {
    @Override
    public void keyTyped(char typedChar, int keyCode) throws IOException {
       if (ClientManagers.moduleManager.clickGui.isNewGuiMode()) {
+         if (this.newEditingDouble != null) {
+            this.editingKeyTyped(typedChar, keyCode);
+            ClickGuiListener.onClickGui3();
+            return;
+         }
+
          if (this.selectedModule != null) {
             if (this.selectedModule.isBindingKey()) {
                this.selectedModule.handleSettingsKeyTyped(typedChar, keyCode);
@@ -1555,6 +1649,8 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       this.newMoreMenuOpen = false;
       this.newMenuModule = null;
       this.newDraggingDouble = null;
+      this.cancelNewDoubleEditing();
+      this.newLastDoubleValueClick = null;
       this.newActiveSetting = null;
       this.newConfigsSelected = false;
       this.newSettingsScrollOffset = 0;
@@ -1566,6 +1662,8 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       // Hiding the window through its own title bar buttons must release the search field too,
       // otherwise it comes back focused the next time the window is opened from the dock.
       this.searchField.setFocused(false);
+      this.cancelNewDoubleEditing();
+      this.newLastDoubleValueClick = null;
       super.closeWindow();
    }
 
@@ -1990,6 +2088,213 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       }
    }
 
+   public boolean isNewValueEditing() {
+      return this.newEditingDouble != null;
+   }
+
+   public void finishNewValueEditing() {
+      this.commitNewDoubleEditing();
+   }
+
+   private String formatNewDoubleForEdit(DoubleValue setting) {
+      int decimalPlaces = setting.getDecimalPlaces();
+      double value = setting.getValue();
+      if (decimalPlaces <= 0) {
+         return String.valueOf(Math.round(value));
+      }
+
+      return String.format(Locale.ROOT, "%." + decimalPlaces + "f", value).replaceAll("\\.?0+$", "");
+   }
+
+   private void startEditingNewDouble(DoubleValue setting) {
+      this.newEditingDouble = setting;
+      this.newEditingDoubleText = this.formatNewDoubleForEdit(setting);
+      this.newEditingDoubleCaret = this.newEditingDoubleText.length();
+      this.newEditingDoubleSelectionAnchor = 0;
+      this.newEditingDoubleEditTime = System.currentTimeMillis();
+      this.newEditingDoubleScroll = 0.0F;
+      this.newDraggingDouble = null;
+      this.newActiveSetting = null;
+      this.newLastDoubleValueClick = null;
+      this.searchField.setFocused(false);
+      if (this.selectedModule != null) {
+         this.selectedModule.setBindingKey(false);
+      }
+
+      ClientSounds.playSound(ClientSounds.AUGUSTUS_TEXTURE);
+   }
+
+   private void cancelNewDoubleEditing() {
+      this.newEditingDouble = null;
+      this.newEditingDoubleText = "";
+      this.newEditingDoubleCaret = 0;
+      this.newEditingDoubleSelectionAnchor = 0;
+      this.newEditingDoubleScroll = 0.0F;
+   }
+
+   private void commitNewDoubleEditing() {
+      if (this.newEditingDouble == null) {
+         return;
+      }
+
+      DoubleValue setting = this.newEditingDouble;
+      String text = this.newEditingDoubleText == null ? "" : this.newEditingDoubleText.trim();
+      Double parsed = null;
+      if (!text.isEmpty() && !"-".equals(text) && !".".equals(text) && !"-.".equals(text)) {
+         try {
+            parsed = Double.parseDouble(text);
+         } catch (NumberFormatException e) {
+            parsed = null;
+         }
+      }
+
+      if (parsed != null && !Double.isNaN(parsed) && !Double.isInfinite(parsed)) {
+         int decimalPlaces = Math.max(0, setting.getDecimalPlaces());
+         double scale = Math.pow(10.0, decimalPlaces);
+         double rounded = Math.round(parsed * scale) / scale;
+         rounded = Math.max(setting.getMinValue(), Math.min(setting.getMaxValue(), rounded));
+         if (Math.abs(rounded - setting.getValue()) > 1.0E-9) {
+            setting.setValue(rounded);
+            setting.notifyValueChanged();
+            setting.notifyUserChanged();
+         }
+
+         ClientSounds.playSound(ClientSounds.AUGUSTUS_TEXTURE);
+      }
+
+      this.cancelNewDoubleEditing();
+   }
+
+   private int getNewDoubleSelectionStart() {
+      return Math.min(this.newEditingDoubleCaret, this.newEditingDoubleSelectionAnchor);
+   }
+
+   private int getNewDoubleSelectionEnd() {
+      return Math.max(this.newEditingDoubleCaret, this.newEditingDoubleSelectionAnchor);
+   }
+
+   private boolean deleteNewDoubleSelection() {
+      int start = this.getNewDoubleSelectionStart();
+      int end = this.getNewDoubleSelectionEnd();
+      if (start == end) {
+         return false;
+      }
+
+      this.newEditingDoubleText = this.newEditingDoubleText.substring(0, start) + this.newEditingDoubleText.substring(end);
+      this.newEditingDoubleCaret = start;
+      this.newEditingDoubleSelectionAnchor = start;
+      this.newEditingDoubleEditTime = System.currentTimeMillis();
+      return true;
+   }
+
+   private void insertNewDoubleChar(char c) {
+      if (this.newEditingDoubleText.length() >= 16) {
+         this.deleteNewDoubleSelection();
+      }
+
+      int start = this.getNewDoubleSelectionStart();
+      int end = this.getNewDoubleSelectionEnd();
+      String candidate = this.newEditingDoubleText.substring(0, start) + c + this.newEditingDoubleText.substring(end);
+      if (candidate.length() <= 16 && candidate.matches("-?\\d*\\.?\\d*")) {
+         this.newEditingDoubleText = candidate;
+         this.newEditingDoubleCaret = start + 1;
+         this.newEditingDoubleSelectionAnchor = this.newEditingDoubleCaret;
+         this.newEditingDoubleEditTime = System.currentTimeMillis();
+      }
+   }
+
+   public void editingKeyTyped(char typedChar, int keyCode) {
+      if (this.newEditingDouble == null) {
+         return;
+      }
+
+      boolean shift = Keyboard.isKeyDown(42) || Keyboard.isKeyDown(54);
+      boolean control = KeyboardInputUtil.isCtrlDown();
+      if (control && keyCode == 30) {
+         this.newEditingDoubleSelectionAnchor = 0;
+         this.newEditingDoubleCaret = this.newEditingDoubleText.length();
+         this.newEditingDoubleEditTime = System.currentTimeMillis();
+         return;
+      }
+
+      int start = this.getNewDoubleSelectionStart();
+      int end = this.getNewDoubleSelectionEnd();
+      switch (keyCode) {
+         case 1:
+            this.cancelNewDoubleEditing();
+            return;
+         case 28:
+         case 156:
+            this.commitNewDoubleEditing();
+            return;
+         case 14:
+            if (!this.deleteNewDoubleSelection() && this.newEditingDoubleCaret > 0) {
+               int caret = this.newEditingDoubleCaret;
+               this.newEditingDoubleText = this.newEditingDoubleText.substring(0, caret - 1) + this.newEditingDoubleText.substring(caret);
+               this.newEditingDoubleCaret = caret - 1;
+               this.newEditingDoubleSelectionAnchor = this.newEditingDoubleCaret;
+               this.newEditingDoubleEditTime = System.currentTimeMillis();
+            }
+
+            return;
+         case 211:
+            if (!this.deleteNewDoubleSelection() && this.newEditingDoubleCaret < this.newEditingDoubleText.length()) {
+               int caret = this.newEditingDoubleCaret;
+               this.newEditingDoubleText = this.newEditingDoubleText.substring(0, caret) + this.newEditingDoubleText.substring(caret + 1);
+               this.newEditingDoubleSelectionAnchor = caret;
+               this.newEditingDoubleEditTime = System.currentTimeMillis();
+            }
+
+            return;
+         case 199:
+            this.newEditingDoubleCaret = 0;
+            if (!shift) {
+               this.newEditingDoubleSelectionAnchor = 0;
+            }
+
+            this.newEditingDoubleEditTime = System.currentTimeMillis();
+            return;
+         case 203:
+            if (!shift && start != end) {
+               this.newEditingDoubleCaret = start;
+            } else {
+               this.newEditingDoubleCaret = Math.max(0, this.newEditingDoubleCaret - 1);
+            }
+
+            if (!shift) {
+               this.newEditingDoubleSelectionAnchor = this.newEditingDoubleCaret;
+            }
+
+            this.newEditingDoubleEditTime = System.currentTimeMillis();
+            return;
+         case 205:
+            if (!shift && start != end) {
+               this.newEditingDoubleCaret = end;
+            } else {
+               this.newEditingDoubleCaret = Math.min(this.newEditingDoubleText.length(), this.newEditingDoubleCaret + 1);
+            }
+
+            if (!shift) {
+               this.newEditingDoubleSelectionAnchor = this.newEditingDoubleCaret;
+            }
+
+            this.newEditingDoubleEditTime = System.currentTimeMillis();
+            return;
+         case 207:
+            this.newEditingDoubleCaret = this.newEditingDoubleText.length();
+            if (!shift) {
+               this.newEditingDoubleSelectionAnchor = this.newEditingDoubleCaret;
+            }
+
+            this.newEditingDoubleEditTime = System.currentTimeMillis();
+            return;
+         default:
+            if (!control && !Character.isISOControl(typedChar) && (typedChar == '-' || typedChar == '.' || typedChar >= '0' && typedChar <= '9')) {
+               this.insertNewDoubleChar(typedChar);
+            }
+      }
+   }
+
    private void cycleNewStringValue(StringValue setting, int direction) {
       String[] options = setting.getOptions();
       if (options == null || options.length == 0) {
@@ -2038,6 +2343,17 @@ public class MainClickGuiWindow extends ClickGuiWindow {
 
    private boolean handleNewClick(int localX, int localY, int button) throws IOException {
       NewHitTarget hit = this.findNewHitTarget(localX, localY);
+      if (this.newEditingDouble != null) {
+         boolean keepEditing = hit != null && hit.kind == HIT_DOUBLE_VALUE && hit.target == this.newEditingDouble;
+         if (!keepEditing) {
+            this.commitNewDoubleEditing();
+         }
+      }
+
+      if (hit == null || hit.kind != HIT_DOUBLE_VALUE) {
+         this.newLastDoubleValueClick = null;
+      }
+
       if (this.newMoreMenuOpen) {
          boolean popupHit = hit != null && (hit.kind == HIT_MENU_SHOW || hit.kind == HIT_MENU_SOUND || hit.kind == HIT_MENU_HOLD || hit.kind == HIT_MENU_LOAD || hit.kind == HIT_MENU_RESET);
          if (hit != null && hit.kind == HIT_MORE) {
@@ -2207,6 +2523,21 @@ public class MainClickGuiWindow extends ClickGuiWindow {
                this.newDraggingTrackW = hit.auxW;
                this.applyNewDoubleFromMouse(doubleValue, hit.auxX, hit.auxW, localX);
                ClientSounds.playSound(ClientSounds.AUGUSTUS_TEXTURE);
+            }
+
+            return true;
+         case HIT_DOUBLE_VALUE:
+            if (button == 0) {
+               DoubleValue doubleValue = (DoubleValue)hit.target;
+               long now = System.currentTimeMillis();
+               if (this.newEditingDouble == doubleValue) {
+                  this.newEditingDoubleEditTime = now;
+               } else if (this.newLastDoubleValueClick == doubleValue && now - this.newLastDoubleValueClickTime <= 450L) {
+                  this.startEditingNewDouble(doubleValue);
+               } else {
+                  this.newLastDoubleValueClick = doubleValue;
+                  this.newLastDoubleValueClickTime = now;
+               }
             }
 
             return true;

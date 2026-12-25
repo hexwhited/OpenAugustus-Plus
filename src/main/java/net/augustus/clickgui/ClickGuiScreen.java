@@ -252,6 +252,11 @@ public class ClickGuiScreen extends GuiScreen {
          return;
       }
 
+      if (this.mainWindow.isNewValueEditing()) {
+         this.mainWindow.editingKeyTyped(typedChar, keyCode);
+         return;
+      }
+
       if (this.mainWindow.isSearchFocused()) {
          // The search field owns the keyboard while it is focused, so typing never closes the GUI
          // or leaks into the setting fields. Escape clears the query first, then leaves the field.
@@ -646,6 +651,10 @@ public class ClickGuiScreen extends GuiScreen {
       }
 
       if (hoveredWindow != null) {
+         if (hoveredWindow != this.mainWindow) {
+            this.mainWindow.finishNewValueEditing();
+         }
+
          this.setActiveWindow(hoveredWindow);
       }
 
@@ -674,6 +683,10 @@ public class ClickGuiScreen extends GuiScreen {
          int index = newGuiMode ? this.getNewDockButtonAt(mouseX, mouseY) : this.getDockButtonAt(mouseX, mouseY);
          if (index >= 0 && !this.isOverOpenWindow(mouseX, mouseY)) {
             ClickGuiWindow window = this.dockWindows[index];
+            if (window != this.mainWindow) {
+               this.mainWindow.finishNewValueEditing();
+            }
+
             window.toggleWindow(this.dockTitles[index]);
             this.setActiveWindow(window.isVisible() ? window : this.mainWindow);
             ClientSounds.playSound(ClientSounds.AUGUSTUS_TEXTURE);
