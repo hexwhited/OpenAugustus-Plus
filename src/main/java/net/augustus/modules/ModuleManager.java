@@ -196,6 +196,7 @@ import net.augustus.modules.render.Protector;
 import net.augustus.modules.render.Scoreboard;
 import net.augustus.modules.render.ServerPinger;
 import net.augustus.modules.render.Shadow;
+import net.augustus.modules.render.LiquidGlassModule;
 import net.augustus.modules.render.SkeletonESP;
 import net.augustus.modules.render.StorageESP;
 import net.augustus.modules.render.SwingAnimation;
@@ -222,6 +223,7 @@ import net.augustus.modules.legit.AimBot;
 public class ModuleManager {
    public final Blur blur;
    public final Shadow shadow;
+   public final LiquidGlassModule liquidGlass;
    public final MotionBlur motionBlur;
    public final Velocity velocity;
    public final AntiBot antiBot;
@@ -476,6 +478,7 @@ public class ModuleManager {
    public ModuleManager() {
       this.blur = new Blur();
       this.shadow = new Shadow();
+      this.liquidGlass = new LiquidGlassModule();
       this.motionBlur = new MotionBlur();
       this.velocity = new Velocity();
       this.antiBot = new AntiBot();

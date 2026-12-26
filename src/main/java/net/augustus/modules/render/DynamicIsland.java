@@ -345,7 +345,7 @@ public class DynamicIsland extends Module implements RenderListener {
         GlStateManager.pushMatrix();
         float inverse = 1.0F / sr.getScaleFactor();
         GlStateManager.scale(inverse, inverse, 1.0F);
-        BlurShadowManager.enableOneShotPass(!frameGlass && effects.isBlurActive(), effects.isShadowActive());
+        BlurShadowManager.enableOneShotPass(!frameGlass && effects.isBlurActive(), !frameGlass && effects.isShadowActive());
         BlurShadowManager.submitRenderTask(false, this::renderPass);
         GlStateManager.popMatrix();
         RenderUtil.resetGlColorState();
@@ -363,6 +363,9 @@ public class DynamicIsland extends Module implements RenderListener {
     }
 
     private void renderPass(ShaderRenderPass pass) {
+        if (frameGlass && pass == ShaderRenderPass.SHADOW) {
+            return;
+        }
         if (pass != ShaderRenderPass.NONE) {
             int maskColor = effects.resolvePassColor(pass, ColorUtil.resolvePassColor(pass, frameBodyColor));
             float inset = pass == ShaderRenderPass.SHADOW ? Math.min(SHADOW_MASK_INSET, Math.min(boundsW, boundsH) / 4.0F) : 0.0F;
@@ -405,7 +408,7 @@ public class DynamicIsland extends Module implements RenderListener {
                 break;
         }
         style.tint(frameBodyColor).lengthScale(frameUnit * GLASS_LENGTHS);
-        return effects.isShadowActive() ? style.noShadow() : style;
+        return effects.isShadowActive() ? style : style.noShadow();
     }
 
     private void drawContent() {

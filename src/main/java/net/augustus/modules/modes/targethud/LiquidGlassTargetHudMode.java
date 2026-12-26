@@ -93,7 +93,7 @@ public class LiquidGlassTargetHudMode extends AbstractTargetHudMode {
       int halfHeight = this.getHalfHeight();
       int colorInt = this.glassColor.getColorInt((byte)0);
       boolean glass = LiquidGlass.isSupported();
-      BlurShadowManager.enableOneShotPass(!glass, ((TargetHud)this.parentModule).blurShadowSettings.isShadowActive());
+      BlurShadowManager.enableOneShotPass(!glass, !glass && ((TargetHud)this.parentModule).blurShadowSettings.isShadowActive());
       BlurShadowManager.submitRenderTask(true, shaderRenderPass -> this.renderGlassCard(colorInt, halfWidth, halfHeight, clientPlayer, networkPlayerInfo, isUpsideDownPlayer, glass, shaderRenderPass));
       this.renderPlayerName(clientPlayer);
    }
@@ -236,17 +236,16 @@ public class LiquidGlassTargetHudMode extends AbstractTargetHudMode {
       }
 
       style.tint(tint).border(0.0F);
-      return ((TargetHud)this.parentModule).blurShadowSettings.isShadowActive() ? style.noShadow() : style;
+      return ((TargetHud)this.parentModule).blurShadowSettings.isShadowActive() ? style : style.noShadow();
    }
 
    private void renderGlassCard(int n, int n2, int n3, AbstractClientPlayer clientPlayer, NetworkPlayerInfo networkPlayerInfo, boolean flag, boolean glass, ShaderRenderPass shaderRenderPass) {
       boolean drawn = glass
           && shaderRenderPass == ShaderRenderPass.NONE
           && LiquidGlass.draw((float)(-n2), (float)(-n3), (float)(n2 * 2), (float)(n3 * 2), CARD_RADIUS, this.glassStyle(n));
-      if (!drawn) {
+      if (!drawn && !(glass && shaderRenderPass == ShaderRenderPass.SHADOW)) {
          int n5 = ((TargetHud)this.parentModule).blurShadowSettings.resolvePassColor(shaderRenderPass, ColorUtil.resolvePassColor(shaderRenderPass, n));
-         float inset = glass && shaderRenderPass == ShaderRenderPass.SHADOW ? SHADOW_MASK_INSET : 0.0F;
-         RenderUtil.drawRoundedRect((float)(-n2) + inset, (float)(-n3) + inset, (float)n2 - inset, (float)n3 - inset, CARD_RADIUS - inset, 1, n5);
+         RenderUtil.drawRoundedRect((float)(-n2), (float)(-n3), (float)n2, (float)n3, CARD_RADIUS, 1, n5);
       }
 
       if (shaderRenderPass == ShaderRenderPass.NONE) {

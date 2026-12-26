@@ -66,9 +66,16 @@ void main() {
     normal = slope > 0.0001 ? normal / slope : vec2(0.0);
 
     float inset = max(-dist, 0.0);
-    float share = clamp(inset / max(lens.x, 0.001), 0.0, 1.0);
+    float lensRadius = min(max(radius, lens.x), min(halfSize.x, halfSize.y));
+    float lensInset = max(-sdRoundRect(p, halfSize, lensRadius), 0.0);
+    vec2 lensSlope = vec2(
+        sdRoundRect(p + e.xy, halfSize, lensRadius) - sdRoundRect(p - e.xy, halfSize, lensRadius),
+        sdRoundRect(p + e.yx, halfSize, lensRadius) - sdRoundRect(p - e.yx, halfSize, lensRadius));
+    float lensLength = length(lensSlope);
+    vec2 lensNormal = lensLength > 0.0001 ? lensSlope / lensLength : vec2(0.0);
+    float share = clamp(lensInset / max(lens.x, 0.001), 0.0, 1.0);
     float pull = lens.y * (1.0 - sqrt((2.0 - share) * share));
-    vec2 bend = -normal * pull;
+    vec2 bend = -lensNormal * pull;
     vec2 at = size * 0.5 + p / lens.z;
 
     vec3 glass = frosted(at + bend);

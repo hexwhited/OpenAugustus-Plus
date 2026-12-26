@@ -1,6 +1,8 @@
 package net.augustus.utils.shader;
 
 import java.nio.FloatBuffer;
+import net.augustus.ClientManagers;
+import net.augustus.modules.render.LiquidGlassModule;
 import net.augustus.utils.interfaces.MC;
 import net.augustus.utils.render.BlurShadowManager;
 import net.augustus.utils.render.RenderSystemAssetLoader;
@@ -30,7 +32,7 @@ public final class LiquidGlass implements MC {
     }
 
     public static boolean isSupported() {
-        return GL.getCapabilities().OpenGL30 && shader() != null;
+        return ClientManagers.moduleManager.liquidGlass.isToggled() && GL.getCapabilities().OpenGL30 && shader() != null;
     }
 
     public static boolean draw(float x, float y, float width, float height, float radius, Style style) {
@@ -39,6 +41,10 @@ public final class LiquidGlass implements MC {
 
     public static boolean draw(float x, float y, float width, float height, float radius, Style style, float opacity) {
         if (width <= 0.0F || height <= 0.0F || opacity <= 0.0F || !GL.getCapabilities().OpenGL30) {
+            return false;
+        }
+        LiquidGlassModule settings = ClientManagers.moduleManager.liquidGlass;
+        if (!settings.isToggled()) {
             return false;
         }
         ShaderProgram program = shader();
@@ -66,16 +72,19 @@ public final class LiquidGlass implements MC {
         float lengths = scale * style.lengthScale;
         float halfExtent = Math.min(pixelWidth, pixelHeight) / 2.0F;
         float radiusPixels = Math.min(Math.max(radius, 0.0F) * scale, halfExtent);
-        float bezel = Math.max(1.0F, Math.min(style.bezelDepth * lengths, halfExtent));
-        float bend = style.bend * lengths;
-        float blur = Math.max(0.0F, style.blur * lengths);
-        float zoom = Math.max(0.05F, style.zoom);
-        float shadowBlur = Math.max(0.0F, style.shadowBlur * lengths);
+        float baseBezel = Math.max(0.001F, style.bezelDepth * lengths * (float) settings.edgeWidth.getValue());
+        float bezel = Math.max(1.0F, Math.min(Math.max(baseBezel, halfExtent * (float) settings.edgeShare.getValue()), halfExtent));
+        float bend = style.bend * lengths * Math.min(Math.max(1.0F, bezel / baseBezel), (float) settings.maxGrowth.getValue()) * (float) settings.distortion.getValue();
+        float dispersion = style.dispersion * (float) settings.dispersion.getValue();
+        float shadowAlpha = Math.min(1.0F, style.shadowAlpha * (float) settings.shadowAlpha.getValue());
+        float blur = Math.max(0.0F, style.blur * lengths * (float) settings.blur.getValue());
+        float zoom = Math.max(0.05F, style.zoom * (float) settings.zoom.getValue());
+        float shadowBlur = Math.max(0.0F, style.shadowBlur * lengths * (float) settings.shadowSize.getValue());
         float shadowOffset = style.shadowOffsetY * lengths;
-        boolean shadowed = style.shadowAlpha > 0.0F;
+        boolean shadowed = shadowAlpha > 0.0F;
         float pad = EDGE_PAD + (shadowed ? shadowBlur + Math.abs(shadowOffset) : 0.0F);
 
-        float reach = Math.abs(bend) * (1.0F + Math.abs(style.dispersion)) + blur * 1.25F + CAPTURE_SLACK
+        float reach = Math.abs(bend) * (1.0F + Math.abs(dispersion)) + blur * 1.25F + CAPTURE_SLACK
             + Math.max(0.0F, 1.0F / zoom - 1.0F) * Math.max(pixelWidth, pixelHeight) / 2.0F;
         int captureLeft = Math.max(0, (int) Math.floor(left - reach));
         int captureTop = Math.max(0, (int) Math.floor(top - reach));
@@ -107,10 +116,10 @@ public final class LiquidGlass implements MC {
         program.setUniform1i("backdrop", 0);
         program.setUniform2f("backdropOrigin", left - pad - captureLeft, top - pad - captureTop);
         program.setUniform2f("backdropSize", captureWidth, captureHeight);
-        program.setUniform4f("lens", bezel, bend, zoom, style.dispersion);
-        program.setUniform4f("look", blur, style.saturation, style.shine, style.border);
+        program.setUniform4f("lens", bezel, bend, zoom, dispersion);
+        program.setUniform4f("look", blur, style.saturation * (float) settings.saturation.getValue(), style.shine * (float) settings.shine.getValue(), Math.min(1.0F, style.border * (float) settings.border.getValue()));
         program.setUniform4f("tint", (tint >> 16 & 0xFF) / 255.0F, (tint >> 8 & 0xFF) / 255.0F, (tint & 0xFF) / 255.0F, (tint >>> 24) / 255.0F);
-        program.setUniform4f("shadow", shadowed ? style.shadowAlpha : 0.0F, shadowBlur, shadowOffset, Math.max(1.0F, RIM_LINE * lengths));
+        program.setUniform4f("shadow", shadowed ? shadowAlpha : 0.0F, shadowBlur, shadowOffset, Math.max(1.0F, RIM_LINE * lengths));
 
         float padX = pad / scaleX;
         float padY = pad / scaleY;
@@ -188,8 +197,8 @@ public final class LiquidGlass implements MC {
 
     public static final class Style {
 
-        private float bezelDepth = 14.0F;
-        private float bend = 16.0F;
+        private float bezelDepth = 22.0F;
+        private float bend = 26.0F;
         private float zoom = 1.0F;
         private float dispersion = 0.2F;
         private float blur = 0.0F;
@@ -199,7 +208,7 @@ public final class LiquidGlass implements MC {
         private int tint = 0x0FFFFFFF;
         private float shadowAlpha = 0.3F;
         private float shadowBlur = 14.0F;
-        private float shadowOffsetY = 4.0F;
+        private float shadowOffsetY = 0.0F;
         private float lengthScale = 1.0F;
 
         public static Style clear() {
@@ -211,7 +220,7 @@ public final class LiquidGlass implements MC {
         }
 
         public static Style frosted() {
-            return new Style().blur(9.0F).bend(8.0F).dispersion(0.0F).saturation(1.5F).shine(0.3F).tint(0x38FFFFFF);
+            return new Style().blur(9.0F).bend(14.0F).dispersion(0.0F).saturation(1.5F).shine(0.3F).tint(0x38FFFFFF);
         }
 
         public static Style hybrid() {
