@@ -435,6 +435,8 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       int[] xs;
       int[] ys;
       int[] textColors;
+      float[] hoverValues;
+      float[] selectionValues;
       int height;
    }
 
@@ -1456,6 +1458,8 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       grid.xs = new int[grid.count];
       grid.ys = new int[grid.count];
       grid.textColors = new int[grid.count];
+      grid.hoverValues = new float[grid.count];
+      grid.selectionValues = new float[grid.count];
       CustomFontUtil body = FontManager.rubikGuiBody;
       int x = 0;
       int row = 0;
@@ -2224,7 +2228,6 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       int chipsX = left + 2;
       int pillYBase = y + 4;
       int pillH = 24;
-      boolean longGrid = grid.count > 24;
       int surface = newSurfaceColor();
       int surfaceHover = newSurfaceHoverColor();
       int accent = newAccentColor();
@@ -2234,39 +2237,68 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       int id = System.identityHashCode(setting);
       String selectionPrefix = hitKind == HIT_STRING ? "strPill#" : (hitKind == HIT_NAMED_OPTION ? "namedPill#" : "multiPill#");
       String hoverPrefix = hitKind == HIT_STRING ? "pillHover#" : (hitKind == HIT_NAMED_OPTION ? "namedPillHover#" : "multiPillHover#");
+      int stableUnselected = 0;
+      int stableSelected = 0;
+      int animating = 0;
 
-      shader.beginRoundedRectBatch(6.0F);
       for (int i = 0; i < grid.count; i++) {
          int pillX = chipsX + grid.xs[i];
          int pillY = pillYBase + grid.ys[i];
          int pillW = grid.widths[i];
-         boolean selected = this.isNewPillSelected(setting, hitKind, grid.hitTexts[i], grid.sourceIndices[i]);
+         int sourceIndex = grid.sourceIndices[i];
+         boolean selected = this.isNewPillSelected(setting, hitKind, grid.hitTexts[i], sourceIndex);
          boolean hovered = newInside(pillX, pillY, pillX + pillW, pillY + pillH, mouseX, mouseY);
-         float hover;
-         float selection;
-         if (longGrid) {
-            hover = hovered ? 1.0F : 0.0F;
-            selection = selected ? 1.0F : 0.0F;
+         float hover = this.animateNew(this.newHoverAnimations, hoverPrefix + id + "#" + sourceIndex, hovered ? 1.0F : 0.0F, 18.0F);
+         float selection = this.animateNew(this.newSwitchAnimations, selectionPrefix + id + "#" + sourceIndex, selected ? 1.0F : 0.0F, 16.0F);
+         grid.hoverValues[i] = hover;
+         grid.selectionValues[i] = selection;
+         grid.textColors[i] = newColorMix(dimText, brightText, selection);
+         if (hover <= 0.001F && selection <= 0.001F) {
+            stableUnselected++;
+         } else if (hover <= 0.001F && selection >= 0.999F) {
+            stableSelected++;
          } else {
-            hover = this.animateNew(this.newHoverAnimations, hoverPrefix + id + "#" + i, hovered ? 1.0F : 0.0F, 18.0F);
-            selection = this.animateNew(this.newSwitchAnimations, selectionPrefix + id + "#" + i, selected ? 1.0F : 0.0F, 16.0F);
+            animating++;
          }
-
-         int pillFill;
-         int pillText;
-         if (longGrid) {
-            pillFill = selected ? accent : (hovered ? surfaceHover : surface);
-            pillText = selected ? brightText : (hovered ? textColor : dimText);
-         } else {
-            int baseFill = newColorMix(surface, surfaceHover, hover);
-            pillFill = newColorMix(baseFill, accent, selection);
-            pillText = newColorMix(dimText, brightText, selection);
-         }
-
-         grid.textColors[i] = pillText;
-         shader.queueRoundedRect((float)pillX, (float)pillY, (float)pillW, (float)pillH, pillFill);
       }
-      shader.endRoundedRectBatch();
+
+      if (stableUnselected > 0) {
+         shader.beginRoundedRectBatch(6.0F, surface);
+         for (int i = 0; i < grid.count; i++) {
+            if (grid.hoverValues[i] <= 0.001F && grid.selectionValues[i] <= 0.001F) {
+               shader.queueRoundedRect(
+                  (float)(chipsX + grid.xs[i]), (float)(pillYBase + grid.ys[i]), (float)grid.widths[i], (float)pillH
+               );
+            }
+         }
+         shader.endRoundedRectBatch();
+      }
+
+      if (stableSelected > 0) {
+         shader.beginRoundedRectBatch(6.0F, accent);
+         for (int i = 0; i < grid.count; i++) {
+            if (grid.hoverValues[i] <= 0.001F && grid.selectionValues[i] >= 0.999F) {
+               shader.queueRoundedRect(
+                  (float)(chipsX + grid.xs[i]), (float)(pillYBase + grid.ys[i]), (float)grid.widths[i], (float)pillH
+               );
+            }
+         }
+         shader.endRoundedRectBatch();
+      }
+
+      if (animating > 0) {
+         for (int i = 0; i < grid.count; i++) {
+            float hover = grid.hoverValues[i];
+            float selection = grid.selectionValues[i];
+            boolean stable = (hover <= 0.001F && (selection <= 0.001F || selection >= 0.999F));
+            if (!stable) {
+               int pillFill = newColorMix(newColorMix(surface, surfaceHover, hover), accent, selection);
+               shader.drawRoundedRect2(
+                  (float)(chipsX + grid.xs[i]), (float)(pillYBase + grid.ys[i]), (float)grid.widths[i], (float)pillH, 6.0F, pillFill
+               );
+            }
+         }
+      }
 
       int fontHeight = (int)titleFont.getFontHeight();
       titleFont.beginStringBatch();

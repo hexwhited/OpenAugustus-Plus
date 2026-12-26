@@ -19,7 +19,7 @@ public class RoundRectShader {
    private boolean wasAlphaEnabled;
    private static RoundRectShader instance;
 
-   public void beginRoundedRectBatch(float radius) {
+   public void beginRoundedRectBatch(float radius, int color) {
       if (this.batchActive) {
          return;
       }
@@ -27,16 +27,6 @@ public class RoundRectShader {
       this.pushGlState();
       this.batchProgram.bind();
       this.batchProgram.setUniform1f("radius", radius);
-      this.batchActive = true;
-      GL11.glBegin(GL11.GL_QUADS);
-   }
-
-   public void queueRoundedRect(float x, float y, float width, float height, int color) {
-      if (!this.batchActive) {
-         this.drawRoundedRect2(x, y, width, height, 6.0F, color);
-         return;
-      }
-
       float a = (float)(color >> 24 & 0xFF) / 255.0F;
       float r = (float)(color >> 16 & 0xFF) / 255.0F;
       float g = (float)(color >> 8 & 0xFF) / 255.0F;
@@ -45,7 +35,16 @@ public class RoundRectShader {
          a = 1.0F;
       }
 
-      GL11.glColor4f(r, g, b, a);
+      this.batchProgram.setUniform4f("batchColor", r, g, b, a);
+      this.batchActive = true;
+      GL11.glBegin(GL11.GL_QUADS);
+   }
+
+   public void queueRoundedRect(float x, float y, float width, float height) {
+      if (!this.batchActive) {
+         return;
+      }
+
       this.batchVertex(x, y, 0.0F, 0.0F, width, height);
       this.batchVertex(x + width, y, width, 0.0F, width, height);
       this.batchVertex(x + width, y + height, width, height, width, height);
@@ -53,8 +52,7 @@ public class RoundRectShader {
    }
 
    private void batchVertex(float x, float y, float localX, float localY, float width, float height) {
-      GL13.glMultiTexCoord2f(GL13.GL_TEXTURE0, localX, localY);
-      GL13.glMultiTexCoord2f(GL13.GL_TEXTURE1, width, height);
+      GL13.glMultiTexCoord4f(GL13.GL_TEXTURE0, localX, localY, width, height);
       GL11.glVertex2f(x, y);
    }
 
@@ -66,7 +64,6 @@ public class RoundRectShader {
       GL11.glEnd();
       this.batchProgram.unbind();
       this.popGlState();
-      GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
       this.batchActive = false;
    }
 
