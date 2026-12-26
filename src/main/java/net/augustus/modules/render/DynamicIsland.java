@@ -13,11 +13,13 @@ import net.augustus.font.FontManager;
 import net.augustus.modules.Categorys;
 import net.augustus.modules.Module;
 import net.augustus.render.RenderUtil;
+import net.augustus.settings.MultiOptionSetting;
 import net.augustus.settings.BlurShadowSettings;
 import net.augustus.settings.BooleanValue;
 import net.augustus.settings.ColorSetting;
 import net.augustus.settings.DoubleValue;
 import net.augustus.settings.StringValue;
+import net.augustus.settings.options.DynamicIslandHideOption;
 import net.augustus.utils.render.BlurShadowManager;
 import net.augustus.utils.render.ColorUtil;
 import net.augustus.utils.render.RenderSystemAssetLoader;
@@ -109,7 +111,7 @@ public class DynamicIsland extends Module implements RenderListener {
     private final BooleanValue liquidGlass;
     private final StringValue glassSurface;
     private final BlurShadowSettings effects;
-    private final BooleanValue hideWhenIdle;
+    private final MultiOptionSetting hideWhen;
 
     private final Map<String, DynamicFontUtil[]> fontCache = new HashMap<>();
     private String fontName;
@@ -184,7 +186,17 @@ public class DynamicIsland extends Module implements RenderListener {
         this.liquidGlass = new BooleanValue(this, "LiquidGlass", true);
         this.glassSurface = (StringValue) new StringValue(this, "GlassSurface", "Liquid", new String[]{"Liquid", "Clear", "Frosted", "Hybrid"}).withVisibility(() -> this.liquidGlass.getValue());
         this.effects = new BlurShadowSettings(this).withCustomShadowColor(Color.BLACK);
-        this.hideWhenIdle = new BooleanValue(this, "HideWhenIdle", false);
+        this.hideWhen = new MultiOptionSetting(this, "HideWhen", DynamicIslandHideOption.values());
+    }
+
+    private boolean isHideOptionSelected(DynamicIslandHideOption option) {
+        for (DynamicIslandHideOption candidate : (DynamicIslandHideOption[]) this.hideWhen.getOptions()) {
+            if (candidate == option) {
+                return candidate.isSelected();
+            }
+        }
+
+        return false;
     }
 
     @Override
@@ -288,7 +300,9 @@ public class DynamicIsland extends Module implements RenderListener {
             expanded = false;
         }
 
-        boolean shown = hasMedia || !hideWhenIdle.getValue();
+        boolean hideIdle = isHideOptionSelected(DynamicIslandHideOption.IDLE);
+        boolean hideNotPlaying = isHideOptionSelected(DynamicIslandHideOption.NOT_PLAYING);
+        boolean shown = hasMedia ? (playing || !hideNotPlaying) : !hideIdle;
         stepSpring(expanded ? 1.0F : 0.0F, dt);
         presence = approach(presence, hasMedia ? 1.0F : 0.0F, dt, 9.0F);
         visibility = approach(visibility, shown ? 1.0F : 0.0F, dt, 10.0F);
