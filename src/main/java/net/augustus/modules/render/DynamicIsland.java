@@ -351,6 +351,33 @@ public class DynamicIsland extends Module implements RenderListener {
         RenderUtil.resetGlColorState();
     }
 
+    public float getTabListBottomRaw() {
+        if (!isToggled() || boundsW <= 0.0F || boundsH <= 0.0F) {
+            return 0.0F;
+        }
+
+        return Math.max(0.0F, boundsY + boundsH);
+    }
+
+    public int getVanillaTabListOffset() {
+        float bottom = getTabListBottomRaw();
+        if (bottom <= 0.0F) {
+            return 0;
+        }
+
+        ScaledResolution sr = new ScaledResolution(mc);
+        return (int) Math.ceil(bottom / sr.getScaleFactor()) + 4;
+    }
+
+    public int getScaledTabListOffset(double tabListScale) {
+        float bottom = getTabListBottomRaw();
+        if (bottom <= 0.0F || tabListScale <= 0.0) {
+            return 0;
+        }
+
+        return (int) Math.ceil(bottom / tabListScale) + 4;
+    }
+
     private void beginTrackTransition(long now) {
         outgoingTitle = title;
         outgoingArtist = artist;
