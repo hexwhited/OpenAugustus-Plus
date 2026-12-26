@@ -13,6 +13,7 @@ import net.augustus.render.WindowFadeRenderer;
 import net.augustus.settings.BooleanValue;
 import net.augustus.settings.DoubleValue;
 import net.augustus.settings.DynamicSettingList;
+import net.augustus.settings.KeybindSetting;
 import net.augustus.settings.MultiModeSetting;
 import net.augustus.settings.MultiOptionSetting;
 import net.augustus.settings.NamedOptionSetting;
@@ -131,6 +132,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
    private static final int HIT_TEXT_INPUT = 29;
    private static final int HIT_DYNAMIC_ADD = 30;
    private static final int HIT_DYNAMIC_REMOVE = 31;
+   private static final int HIT_KEYBIND_SETTING = 32;
    private final ArrayList newHitTargets = new ArrayList();
    private final ArrayList newSettingRows = new ArrayList();
    private final Map<DoubleValue, RangeSetting> newRangeSettingOwners = new HashMap<>();
@@ -154,6 +156,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
    private int newEditingTextSelectionAnchor;
    private long newEditingTextEditTime;
    private float newEditingTextScroll;
+   private KeybindSetting newListeningKeybind;
    private DoubleValue newLastDoubleValueClick;
    private long newLastDoubleValueClickTime;
    private int newDraggingTrackX;
@@ -1753,19 +1756,35 @@ public class MainClickGuiWindow extends ClickGuiWindow {
                if (object instanceof Setting) {
                   Setting entry = (Setting)object;
                   if (entry.isVisible()) {
-                     int entryHeight = entry instanceof TextInputSetting ? NEW_ROW_HEIGHT : this.getNewSettingHeight(entry, indent + 16);
-                     NewSettingRow entryRow = new NewSettingRow(entry, indent + 16, entryHeight, 1.0F);
-                     entryRow.listOwner = list;
-                     entryRow.entryIndex = i;
-                     entryRow.y = cursor;
-                     rows.add(entryRow);
-                     cursor += entryHeight;
+                     if (entry instanceof TextInputSetting) {
+                        NewSettingRow entryRow = new NewSettingRow(entry, indent + 16, NEW_ROW_HEIGHT, 1.0F);
+                        entryRow.listOwner = list;
+                        entryRow.entryIndex = i;
+                        entryRow.y = cursor;
+                        rows.add(entryRow);
+                        cursor += NEW_ROW_HEIGHT;
+                     } else {
+                        int before = rows.size();
+                        int used = this.layoutNewSettingItem(entry, module, rows, indent + 16, cursor);
+                        if (rows.size() > before) {
+                           NewSettingRow topRow = (NewSettingRow)rows.get(before);
+                           topRow.listOwner = list;
+                           topRow.entryIndex = i;
+                        }
+
+                        cursor += used;
+                     }
                   }
                }
             }
          }
 
          return cursor - y;
+      } else if (setting instanceof TextInputSetting || setting instanceof KeybindSetting) {
+         NewSettingRow row = new NewSettingRow(setting, indent, NEW_ROW_HEIGHT, 1.0F);
+         row.y = y;
+         rows.add(row);
+         return NEW_ROW_HEIGHT;
       } else if (setting instanceof RangeSetting) {
          RangeSetting rangeSetting = (RangeSetting)setting;
          this.newRangeSettingOwners.put(rangeSetting.min, rangeSetting);
@@ -1943,7 +1962,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
          return;
       }
 
-      if (row.listOwner != null && setting instanceof TextInputSetting) {
+      if (setting instanceof TextInputSetting) {
          this.drawNewTextInputRow((TextInputSetting)setting, row, left, right, y, mouseX, mouseY);
          this.drawNewSettingDivider(row, left, right, y);
          return;
@@ -1969,8 +1988,9 @@ public class MainClickGuiWindow extends ClickGuiWindow {
          int labelY = y + (row.height - 4 - (int)FontManager.rubikGuiBold.getFontHeight()) / 2 + 1;
          FontManager.rubikGuiBold.drawString(label, labelX, labelY, color);
          int lineStart = labelX + (int)FontManager.rubikGuiBold.getStringWidth(label) + 10;
-         if (lineStart < right - 4) {
-            shader.drawRoundedRect2((float)lineStart, (float)(arrowCy), (float)(right - lineStart), 1.0F, 0.0F, newWithAlpha(newAccentColor(), 0.24F * (0.75F + 0.25F * hover)));
+         int lineEnd = row.listOwner != null ? right - 32 : right - 4;
+         if (lineStart < lineEnd) {
+            shader.drawRoundedRect2((float)lineStart, (float)(arrowCy), (float)(lineEnd - lineStart), 1.0F, 0.0F, newWithAlpha(newAccentColor(), 0.24F * (0.75F + 0.25F * hover)));
          }
 
          if (group.hasDescription() && newInside(labelX, y, labelX + (int)FontManager.rubikGuiBold.getStringWidth(label), y + row.height - 4, mouseX, mouseY)) {
@@ -1979,6 +1999,10 @@ public class MainClickGuiWindow extends ClickGuiWindow {
          }
 
          this.newHitTargets.add(new NewHitTarget(HIT_GROUP, left, y, right, y + row.height - 4, group));
+         if (row.listOwner != null) {
+            this.drawNewDynamicRemoveButton(row, right, y, row.height - 4, mouseX, mouseY);
+         }
+
          return;
       }
 
@@ -2142,6 +2166,8 @@ public class MainClickGuiWindow extends ClickGuiWindow {
          setting.setRenderFont(FontManager.consolas30);
          setting.render(mouseX, mouseY, left, y + 4, right - left, row.height, FontManager.consolas30, true);
          this.newHitTargets.add(new NewHitTarget(HIT_FALLBACK, left, y, right, y + row.height, setting));
+      } else if (setting instanceof KeybindSetting) {
+         this.drawNewKeybindRow((KeybindSetting)setting, row, left, right, y, rowHover, rowHovered, mouseX, mouseY);
       } else {
          setting.setRenderFont(FontManager.consolas30);
          setting.render(mouseX, mouseY, left, y + 4, right - left, row.height, FontManager.consolas30, true);
@@ -2408,6 +2434,45 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       }
    }
 
+   private void drawNewDynamicRemoveButton(NewSettingRow row, int right, int y, int height, int mouseX, int mouseY) {
+      if (row.listOwner == null || row.entryIndex < 0) {
+         return;
+      }
+
+      RoundRectShader shader = RoundRectShader.getInstance();
+      int removeSize = 24;
+      int removeX = right - removeSize;
+      int removeY = y + (height - removeSize) / 2;
+      boolean canRemove = row.listOwner.canRemoveEntry();
+      boolean removeHovered = canRemove && newInside(removeX, removeY, removeX + removeSize, removeY + removeSize, mouseX, mouseY);
+      float removeHover = this.animateNew(
+         this.newHoverAnimations, "dynRemove#" + System.identityHashCode(row.listOwner) + "#" + row.entryIndex, removeHovered ? 1.0F : 0.0F, 18.0F
+      );
+      int removeFill = canRemove
+         ? newColorMix(newColorMix(newSurfaceColor(), newSurfaceHoverColor(), removeHover), 0xFFB45454, 0.55F * removeHover)
+         : newWithAlpha(newSurfaceColor(), 0.35F);
+      shader.drawRoundedRect2((float)removeX, (float)removeY, (float)removeSize, (float)removeSize, 6.0F, removeFill);
+      int minusColor = canRemove ? newColorMix(newMutedTextColor(), 0xFFFFFFFF, 0.30F + 0.70F * removeHover) : newWithAlpha(newMutedTextColor(), 0.35F);
+      shader.drawRoundedRect2((float)(removeX + 6), (float)(removeY + 11), 12.0F, 2.0F, 1.0F, minusColor);
+      if (canRemove) {
+         this.newHitTargets.add(new NewHitTarget(HIT_DYNAMIC_REMOVE, removeX - 2, removeY - 2, removeX + removeSize + 2, removeY + removeSize + 2, row.listOwner, String.valueOf(row.entryIndex)));
+      }
+   }
+
+   private String getNewTextDisplay(TextInputSetting setting, String raw) {
+      String text = raw == null ? "" : raw;
+      if (setting != null && setting.isHiddenInput() && text.length() > 0) {
+         char[] masked = new char[text.length()];
+         for (int i = 0; i < masked.length; i++) {
+            masked[i] = '*';
+         }
+
+         return new String(masked);
+      }
+
+      return text;
+   }
+
    private void drawNewTextInputRow(TextInputSetting textSetting, NewSettingRow row, int left, int right, int y, int mouseX, int mouseY) {
       CustomFontUtil body = FontManager.rubikGuiBody;
       RoundRectShader shader = RoundRectShader.getInstance();
@@ -2422,38 +2487,24 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       }
 
       body.drawString(label, labelX, textY, newColorMix(newTextColor(), 0xFFFFFFFF, rowHover));
-
-      int removeSize = 24;
-      int removeX = right - removeSize;
-      int removeY = y + (row.height - removeSize) / 2;
-      boolean canRemove = row.listOwner != null && row.listOwner.canRemoveEntry() && row.entryIndex >= 0;
-      boolean removeHovered = canRemove && newInside(removeX, removeY, removeX + removeSize, removeY + removeSize, mouseX, mouseY);
-      float removeHover = this.animateNew(
-         this.newHoverAnimations, "dynRemove#" + System.identityHashCode(row.listOwner) + "#" + row.entryIndex, removeHovered ? 1.0F : 0.0F, 18.0F
-      );
-      int removeFill = canRemove
-         ? newColorMix(newColorMix(newSurfaceColor(), newSurfaceHoverColor(), removeHover), 0xFFB45454, 0.55F * removeHover)
-         : newWithAlpha(newSurfaceColor(), 0.35F);
-      shader.drawRoundedRect2((float)removeX, (float)removeY, (float)removeSize, (float)removeSize, 6.0F, removeFill);
-      int minusColor = canRemove ? newColorMix(newMutedTextColor(), 0xFFFFFFFF, 0.30F + 0.70F * removeHover) : newWithAlpha(newMutedTextColor(), 0.35F);
-      shader.drawRoundedRect2((float)(removeX + 6), (float)(removeY + 11), 12.0F, 2.0F, 1.0F, minusColor);
-      if (canRemove) {
-         this.newHitTargets.add(new NewHitTarget(HIT_DYNAMIC_REMOVE, removeX - 2, removeY - 2, removeX + removeSize + 2, removeY + removeSize + 2, row.listOwner, String.valueOf(row.entryIndex)));
+      if (row.listOwner != null) {
+         this.drawNewDynamicRemoveButton(row, right, y, row.height, mouseX, mouseY);
       }
 
       int boxH = 24;
       int boxY = y + (row.height - boxH) / 2;
-      int boxRight = removeX - 8;
+      int boxRight = row.listOwner != null ? right - 32 : right;
       int boxX = Math.max(labelX + labelW + 12, boxRight - 280);
       boxX = Math.min(boxX, boxRight - 60);
       int boxW = Math.max(40, boxRight - boxX);
       boolean editing = this.newEditingTextSetting == textSetting;
       int boxFill = editing ? newColorMix(newInputColor(), newAccentColor(), 0.07F) : newInputColor();
       shader.drawRoundedRect2((float)boxX, (float)boxY, (float)boxW, (float)boxH, 6.0F, boxFill);
-      int borderColor = editing ? newAccentColor() : newColorMix(newBorderColor(), newColorMix(newBorderColor(), 0xFFFFFFFF, 0.18F), Math.max(rowHover, editing ? 1.0F : 0.0F));
+      int borderColor = editing ? newAccentColor() : newColorMix(newBorderColor(), newColorMix(newBorderColor(), 0xFFFFFFFF, 0.18F), rowHover);
       shader.drawRoundedOutline2((float)boxX + 0.5F, (float)boxY + 0.5F, (float)boxW - 1.0F, (float)boxH - 1.0F, 5.5F, editing ? 1.0F : 0.8F, borderColor);
 
-      String text = editing ? (this.newEditingText == null ? "" : this.newEditingText) : (textSetting.getValue() == null ? "" : textSetting.getValue());
+      String rawText = editing ? (this.newEditingText == null ? "" : this.newEditingText) : (textSetting.getValue() == null ? "" : textSetting.getValue());
+      String text = this.getNewTextDisplay(textSetting, rawText);
       int padding = 8;
       int innerW = Math.max(8, boxW - padding * 2);
       int fontH = (int)body.getFontHeight();
@@ -2513,6 +2564,49 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       }
 
       this.newHitTargets.add(new NewHitTarget(HIT_TEXT_INPUT, boxX, boxY, boxX + boxW, boxY + boxH, textSetting, null, boxX, boxW));
+   }
+
+   private void drawNewKeybindRow(
+      KeybindSetting keySetting, NewSettingRow row, int left, int right, int y, float rowHover, boolean rowHovered, int mouseX, int mouseY
+   ) {
+      CustomFontUtil body = FontManager.rubikGuiBody;
+      RoundRectShader shader = RoundRectShader.getInstance();
+      String label = keySetting.getDisplayName();
+      int labelX = left + 2;
+      int labelW = (int)body.getStringWidth(label);
+      int textY = y + (row.height - (int)body.getFontHeight()) / 2 + 1;
+      body.drawString(label, labelX, textY, newColorMix(newTextColor(), 0xFFFFFFFF, rowHover));
+      if (row.listOwner != null) {
+         this.drawNewDynamicRemoveButton(row, right, y, row.height, mouseX, mouseY);
+      }
+
+      boolean listening = this.newListeningKeybind == keySetting;
+      String keyText = listening ? "..." : this.getNewKeybindDisplayName(keySetting);
+      int keyW = Math.max(44, (int)body.getStringWidth(keyText) + 20);
+      int keyBoxX = right - (row.listOwner != null ? 32 : 0) - keyW;
+      int keyBoxY = y + (row.height - 24) / 2;
+      boolean keyHovered = newInside(keyBoxX - 4, y, keyBoxX + keyW + 4, y + row.height, mouseX, mouseY);
+      float keyHover = this.animateNew(this.newHoverAnimations, "keybindHover#" + System.identityHashCode(keySetting), keyHovered ? 1.0F : 0.0F, 18.0F);
+      int boxFill = newColorMix(newInputColor(), newAccentColor(), listening ? 0.22F : 0.10F * keyHover);
+      shader.drawRoundedRect2((float)keyBoxX, (float)keyBoxY, (float)keyW, 24.0F, 6.0F, boxFill);
+      int borderColor = listening ? newAccentColor() : newColorMix(newBorderColor(), newAccentColor(), 0.35F * keyHover);
+      shader.drawRoundedOutline2((float)keyBoxX + 0.5F, (float)keyBoxY + 0.5F, (float)keyW - 1.0F, 23.0F, 5.5F, listening ? 1.0F : 0.8F, borderColor);
+      int keyTextColor = listening ? newAccentBrightColor() : newColorMix(newDimTextColor(), newTextColor(), Math.max(rowHover, keyHover));
+      body.drawString(keyText, keyBoxX + (keyW - (int)body.getStringWidth(keyText)) / 2, keyBoxY + (24 - (int)body.getFontHeight()) / 2 + 1, keyTextColor);
+      this.newHitTargets.add(new NewHitTarget(HIT_KEYBIND_SETTING, keyBoxX - 4, y, keyBoxX + keyW + 4, y + row.height, keySetting));
+      if (keySetting.hasDescription() && newInside(labelX, y, labelX + labelW, y + row.height, mouseX, mouseY)) {
+         this.newHoverDescription = keySetting;
+         this.newHoverDescriptionText = keySetting.getDescription();
+      }
+   }
+
+   private String getNewKeybindDisplayName(KeybindSetting setting) {
+      int keyCode = setting.getKeyCode();
+      if (keyCode >= 10000) {
+         return "Mouse" + (keyCode - 10000);
+      }
+
+      return Keyboard.getKeyName(Math.max(keyCode, 0));
    }
 
    private void drawNewNamedHeader(
@@ -2837,6 +2931,12 @@ public class MainClickGuiWindow extends ClickGuiWindow {
    @Override
    public void keyTyped(char typedChar, int keyCode) throws IOException {
       if (ClientManagers.moduleManager.clickGui.isNewGuiMode()) {
+         if (this.newListeningKeybind != null) {
+            this.editingKeyTyped(typedChar, keyCode);
+            ClickGuiListener.onClickGui3();
+            return;
+         }
+
          if (this.newEditingTextSetting != null) {
             this.editingTextKeyTyped(typedChar, keyCode);
             ClickGuiListener.onClickGui3();
@@ -2883,6 +2983,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       this.newDraggingDouble = null;
       this.cancelNewDoubleEditing();
       this.commitNewTextEditing();
+      this.newListeningKeybind = null;
       this.newLastDoubleValueClick = null;
       this.newActiveSetting = null;
       this.newGroupAnimations.clear();
@@ -2898,6 +2999,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       this.searchField.setFocused(false);
       this.cancelNewDoubleEditing();
       this.commitNewTextEditing();
+      this.newListeningKeybind = null;
       this.newLastDoubleValueClick = null;
       super.closeWindow();
    }
@@ -3344,12 +3446,13 @@ public class MainClickGuiWindow extends ClickGuiWindow {
    }
 
    public boolean isNewValueEditing() {
-      return this.newEditingDouble != null || this.newEditingTextSetting != null;
+      return this.newEditingDouble != null || this.newEditingTextSetting != null || this.newListeningKeybind != null;
    }
 
    public void finishNewValueEditing() {
       this.commitNewDoubleEditing();
       this.commitNewTextEditing();
+      this.newListeningKeybind = null;
    }
 
    private String formatNewDoubleForEdit(DoubleValue setting) {
@@ -3486,6 +3589,19 @@ public class MainClickGuiWindow extends ClickGuiWindow {
          return;
       }
 
+      StringBuilder filtered = new StringBuilder();
+      for (int i = 0; i < cleaned.length(); i++) {
+         char c = cleaned.charAt(i);
+         if (!Character.isISOControl(c) && (this.newEditingTextSetting == null || this.newEditingTextSetting.isCharAllowed(c))) {
+            filtered.append(c);
+         }
+      }
+
+      cleaned = filtered.toString();
+      if (cleaned.isEmpty()) {
+         return;
+      }
+
       int maxLength = 256;
       int room = maxLength - this.newEditingText.length();
       if (room <= 0) {
@@ -3504,7 +3620,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
    }
 
    private void positionNewTextCaretAt(int localX, int boxX, int boxW) {
-      String text = this.newEditingText == null ? "" : this.newEditingText;
+      String text = this.getNewTextDisplay(this.newEditingTextSetting, this.newEditingText);
       CustomFontUtil body = FontManager.rubikGuiBody;
       int innerW = Math.max(8, boxW - 16);
       int start = 0;
@@ -3771,6 +3887,16 @@ public class MainClickGuiWindow extends ClickGuiWindow {
    }
 
    public void editingKeyTyped(char typedChar, int keyCode) {
+      if (this.newListeningKeybind != null) {
+         KeybindSetting setting = this.newListeningKeybind;
+         setting.setKeyCode(keyCode == 1 ? -1 : keyCode);
+         setting.notifyValueChanged();
+         setting.notifyUserChanged();
+         this.newListeningKeybind = null;
+         ClientSounds.playSound(ClientSounds.AUGUSTUS_TEXTURE);
+         return;
+      }
+
       if (this.newEditingTextSetting != null) {
          this.editingTextKeyTyped(typedChar, keyCode);
          return;
@@ -3926,6 +4052,13 @@ public class MainClickGuiWindow extends ClickGuiWindow {
          boolean keepEditing = hit != null && hit.kind == HIT_DOUBLE_VALUE && hit.target == this.newEditingDouble;
          if (!keepEditing) {
             this.commitNewDoubleEditing();
+         }
+      }
+
+      if (this.newListeningKeybind != null) {
+         boolean keepListening = hit != null && hit.kind == HIT_KEYBIND_SETTING && hit.target == this.newListeningKeybind;
+         if (!keepListening) {
+            this.newListeningKeybind = null;
          }
       }
 
@@ -4220,6 +4353,19 @@ public class MainClickGuiWindow extends ClickGuiWindow {
                   }
                } catch (NumberFormatException var12) {
                }
+            }
+
+            return true;
+         case HIT_KEYBIND_SETTING:
+            if (button == 0) {
+               this.newListeningKeybind = (KeybindSetting)hit.target;
+            } else if (button == 1) {
+               KeybindSetting keybindSetting = (KeybindSetting)hit.target;
+               this.newListeningKeybind = null;
+               keybindSetting.setKeyCode(0);
+               keybindSetting.notifyValueChanged();
+               keybindSetting.notifyUserChanged();
+               ClientSounds.playSound(ClientSounds.AUGUSTUS_TEXTURE);
             }
 
             return true;

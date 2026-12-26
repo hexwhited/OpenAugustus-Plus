@@ -309,6 +309,14 @@ public class TextFieldComponent extends GuiComponent {
       return this.textBuffer.getCachedText();
    }
 
+   public boolean isHiddenInput() {
+      return this.inputMode.hidden;
+   }
+
+   public boolean isCharAllowed(char c) {
+      return this.inputMode.isCharAllowed(c);
+   }
+
    private String getSelectedText() {
       int n = Math.min(this.cursorIndex, this.selectionAnchor);
       int n2 = Math.max(this.cursorIndex, this.selectionAnchor);

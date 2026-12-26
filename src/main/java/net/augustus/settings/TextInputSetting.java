@@ -119,6 +119,14 @@ public class TextInputSetting extends Setting {
       return (String)this.n.getValue();
    }
 
+   public boolean isHiddenInput() {
+      return this.textField.isHiddenInput();
+   }
+
+   public boolean isCharAllowed(char c) {
+      return this.textField.isCharAllowed(c);
+   }
+
    @Override
    public void resetToDefault() {
       this.n.resetToDefault();
