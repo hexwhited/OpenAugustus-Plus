@@ -13,11 +13,13 @@ import net.augustus.font.FontManager;
 import net.augustus.modules.Categorys;
 import net.augustus.modules.Module;
 import net.augustus.render.RenderUtil;
+import net.augustus.settings.MultiOptionSetting;
 import net.augustus.settings.BlurShadowSettings;
 import net.augustus.settings.BooleanValue;
 import net.augustus.settings.ColorSetting;
 import net.augustus.settings.DoubleValue;
 import net.augustus.settings.StringValue;
+import net.augustus.settings.options.DynamicIslandHideOption;
 import net.augustus.utils.render.BlurShadowManager;
 import net.augustus.utils.render.ColorUtil;
 import net.augustus.utils.render.RenderSystemAssetLoader;
@@ -106,10 +108,11 @@ public class DynamicIsland extends Module implements RenderListener {
     private final DoubleValue scale;
     private final StringValue font;
     private final ColorSetting islandColor;
+    private final ColorSetting equalizerColor;
     private final BooleanValue liquidGlass;
     private final StringValue glassSurface;
     private final BlurShadowSettings effects;
-    private final BooleanValue hideWhenIdle;
+    private final MultiOptionSetting hideWhen;
 
     private final Map<String, DynamicFontUtil[]> fontCache = new HashMap<>();
     private String fontName;
@@ -181,10 +184,21 @@ public class DynamicIsland extends Module implements RenderListener {
         this.scale = new DoubleValue(this, "Scale", 1.0, 0.5, 3.0, 2);
         this.font = new StringValue(this, "Font", "Rubik", FontManager.getFontOptions());
         this.islandColor = new ColorSetting(this, "Color", new Color(0, 0, 0, 190));
+        this.equalizerColor = new ColorSetting(this, "EqualizerColor", new Color(255, 255, 255, 255));
         this.liquidGlass = new BooleanValue(this, "LiquidGlass", true);
         this.glassSurface = (StringValue) new StringValue(this, "GlassSurface", "Liquid", new String[]{"Liquid", "Clear", "Frosted", "Hybrid"}).withVisibility(() -> this.liquidGlass.getValue());
         this.effects = new BlurShadowSettings(this).withCustomShadowColor(Color.BLACK);
-        this.hideWhenIdle = new BooleanValue(this, "HideWhenIdle", false);
+        this.hideWhen = new MultiOptionSetting(this, "HideWhen", DynamicIslandHideOption.values());
+    }
+
+    private boolean isHideOptionSelected(DynamicIslandHideOption option) {
+        for (DynamicIslandHideOption candidate : (DynamicIslandHideOption[]) this.hideWhen.getOptions()) {
+            if (candidate == option) {
+                return candidate.isSelected();
+            }
+        }
+
+        return false;
     }
 
     @Override
@@ -288,7 +302,9 @@ public class DynamicIsland extends Module implements RenderListener {
             expanded = false;
         }
 
-        boolean shown = hasMedia || !hideWhenIdle.getValue();
+        boolean hideIdle = isHideOptionSelected(DynamicIslandHideOption.IDLE);
+        boolean hideNotPlaying = isHideOptionSelected(DynamicIslandHideOption.NOT_PLAYING);
+        boolean shown = hasMedia ? (playing || !hideNotPlaying) : !hideIdle;
         stepSpring(expanded ? 1.0F : 0.0F, dt);
         presence = approach(presence, hasMedia ? 1.0F : 0.0F, dt, 9.0F);
         visibility = approach(visibility, shown ? 1.0F : 0.0F, dt, 10.0F);
@@ -349,6 +365,33 @@ public class DynamicIsland extends Module implements RenderListener {
         BlurShadowManager.submitRenderTask(false, this::renderPass);
         GlStateManager.popMatrix();
         RenderUtil.resetGlColorState();
+    }
+
+    public float getTabListBottomRaw() {
+        if (!isToggled() || boundsW <= 0.0F || boundsH <= 0.0F) {
+            return 0.0F;
+        }
+
+        return Math.max(0.0F, boundsY + boundsH);
+    }
+
+    public int getVanillaTabListOffset() {
+        float bottom = getTabListBottomRaw();
+        if (bottom <= 0.0F) {
+            return 0;
+        }
+
+        ScaledResolution sr = new ScaledResolution(mc);
+        return (int) Math.ceil(bottom / sr.getScaleFactor()) + 4;
+    }
+
+    public int getScaledTabListOffset(double tabListScale) {
+        float bottom = getTabListBottomRaw();
+        if (bottom <= 0.0F || tabListScale <= 0.0) {
+            return 0;
+        }
+
+        return (int) Math.ceil(bottom / tabListScale) + 4;
     }
 
     private void beginTrackTransition(long now) {
@@ -627,14 +670,16 @@ public class DynamicIsland extends Module implements RenderListener {
     }
 
     private void drawEqualizer(float x, float centerY, float unit, float alpha) {
-        int accent = (int) (accentRed * 255.0F) << 16 | (int) (accentGreen * 255.0F) << 8 | (int) (accentBlue * 255.0F);
+        int argb = equalizerColor.getColorInt(0);
+        int barColor = argb & 0xFFFFFF;
+        float barAlpha = ((argb >>> 24) & 0xFF) / 255.0F;
         double time = frameNanos / 1.0E9;
         for (int i = 0; i < EQ_BARS; i++) {
             float wave = 0.6F + 0.27F * (float) Math.sin(time * EQ_SPEEDS[i]) + 0.13F * (float) Math.sin(time * EQ_SPEEDS[i] * 1.7 + i);
             float barH = EQ_H * lerp(0.22F, wave, eqActivity) * unit;
             float barW = EQ_BAR_W * unit;
             float barX = x + i * (EQ_BAR_W + EQ_GAP) * unit;
-            fillRounded(barX, centerY - barH / 2.0F, barW, barH, Math.min(barW, barH) / 2.0F, accent, alpha);
+            fillRounded(barX, centerY - barH / 2.0F, barW, barH, Math.min(barW, barH) / 2.0F, barColor, alpha * barAlpha);
         }
     }
 
