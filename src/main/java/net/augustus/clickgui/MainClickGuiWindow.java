@@ -3771,6 +3771,11 @@ public class MainClickGuiWindow extends ClickGuiWindow {
    }
 
    public void editingKeyTyped(char typedChar, int keyCode) {
+      if (this.newEditingTextSetting != null) {
+         this.editingTextKeyTyped(typedChar, keyCode);
+         return;
+      }
+
       if (this.newEditingDouble == null) {
          return;
       }
