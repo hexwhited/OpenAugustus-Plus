@@ -92,6 +92,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
    private static final int NEW_SIDEBAR_WIDTH = 232;
    private static final int NEW_MODULE_ROW_HEIGHT = 34;
    private static final int NEW_ROW_HEIGHT = 38;
+   private static final int NEW_DOUBLE_EDITOR_WIDTH = 62;
    private static final int HIT_CATEGORY = 1;
    private static final int HIT_CONFIGS_TAB = 2;
    private static final int HIT_MODULE = 3;
@@ -1612,7 +1613,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
    private void drawNewDoubleEditor(int right, int y, int rowHeight) {
       CustomFontUtil body = FontManager.rubikGuiBody;
       RoundRectShader shader = RoundRectShader.getInstance();
-      int boxWidth = 78;
+      int boxWidth = NEW_DOUBLE_EDITOR_WIDTH;
       int boxHeight = 24;
       int boxX = right - boxWidth;
       int boxY = y + (rowHeight - boxHeight) / 2;
@@ -1819,15 +1820,15 @@ public class MainClickGuiWindow extends ClickGuiWindow {
             shader.drawRoundedRect2(knobX, (float)(trackY + 2) - knobSize / 2.0F, knobSize, knobSize, knobSize / 2.0F, newColorMix(newTextColor(), 0xFFFFFFFF, 0.72F + 0.28F * knobHover));
          }
          boolean editing = this.newEditingDouble == doubleValue;
-         int valueHitLeft = right - 86;
+         int valueHitLeft = editing ? right - NEW_DOUBLE_EDITOR_WIDTH : Math.max(trackX + trackW + 8, right - Math.max(16, valueW) - 6);
          boolean valueHovered = newInside(valueHitLeft, y, right + 4, y + row.height, mouseX, mouseY);
          float valueHover = this.animateNew(this.newHoverAnimations, "doubleValueHover#" + System.identityHashCode(doubleValue), valueHovered && !editing ? 1.0F : 0.0F, 18.0F);
          if (editing) {
             this.drawNewDoubleEditor(right, y, row.height);
          } else {
             if (valueHover > 0.01F) {
-               int highlightLeft = right - Math.max(46, valueW) - 8;
-               shader.drawRoundedRect2((float)highlightLeft, (float)(y + (row.height - 24) / 2), (float)(right - highlightLeft), 24.0F, 6.0F, newWithAlpha(newAccentColor(), 0.08F * valueHover));
+               int highlightLeft = valueHitLeft;
+               shader.drawRoundedRect2((float)highlightLeft, (float)(y + (row.height - 24) / 2), (float)(right + 4 - highlightLeft), 24.0F, 6.0F, newWithAlpha(newAccentColor(), 0.08F * valueHover));
             }
 
             titleFont.drawString(valueText, right - valueW, textY, newColorMix(newDimTextColor(), newTextColor(), Math.max(rowHover, valueHover)));
@@ -2863,7 +2864,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
 
    private void positionNewDoubleCaretAt(int localX, int right) {
       String text = this.newEditingDoubleText == null ? "" : this.newEditingDoubleText;
-      int boxWidth = 78;
+      int boxWidth = NEW_DOUBLE_EDITOR_WIDTH;
       int padding = 8;
       int textX = right - boxWidth + padding - Math.round(this.newEditingDoubleScroll);
       double relativeX = (double)(localX - textX);
