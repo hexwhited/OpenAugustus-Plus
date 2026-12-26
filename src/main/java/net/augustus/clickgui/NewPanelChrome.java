@@ -18,17 +18,17 @@ import org.lwjgl.opengl.GL11;
 
 public final class NewPanelChrome {
    public static final int HEADER_HEIGHT = 52;
-   public static final int TEXT = 0xFFF0EEEE;
-   public static final int TEXT_DIM = 0xFFC6C3C3;
-   public static final int MUTED = 0xFF8B8888;
-   public static final int LINE = 0xFF2D2C2C;
-   public static final int ACCENT = 0xFF2F90D5;
-   public static final int ACCENT_BRIGHT = 0xFF52A9E3;
-   public static final int ACCENT_DIM = 0xFF263C4A;
-   public static final int ROW_SELECTED = 0xFF383737;
-   public static final int INPUT_BG = 0xFF191818;
-   public static final int GOLD = 0xFFD8A444;
-   public static final int RED = 0xFFE05A5A;
+   public static int TEXT = 0xFFF0EEEE;
+   public static int TEXT_DIM = 0xFFC6C3C3;
+   public static int MUTED = 0xFF8B8888;
+   public static int LINE = 0xFF2D2C2C;
+   public static int ACCENT = 0xFF2F90D5;
+   public static int ACCENT_BRIGHT = 0xFF52A9E3;
+   public static int ACCENT_DIM = 0xFF263C4A;
+   public static int ROW_SELECTED = 0xFF383737;
+   public static int INPUT_BG = 0xFF191818;
+   public static int GOLD = 0xFFD8A444;
+   public static int RED = 0xFFE05A5A;
       private static final Map<Object, Float> ANIMATIONS = new HashMap<>();
    private static long lastFrameNanos;
    private static float frameDelta = 0.016F;
@@ -69,6 +69,32 @@ public final class NewPanelChrome {
 
    public static boolean inside(int x1, int y1, int x2, int y2, int x, int y) {
       return x >= x1 && y >= y1 && x < x2 && y < y2;
+   }
+
+   private static int opaque(int color) {
+      return color | 0xFF000000;
+   }
+
+   public static void refreshTheme(ClickGui clickGui) {
+      int header = clickGui.headerColor.getColorInt((byte)0);
+      int text = clickGui.textColor.getColorInt((byte)0);
+      int accent = clickGui.hoverTextColor.getColorInt((byte)0);
+      int disabled = clickGui.disabledColor.getColorInt((byte)0);
+      TEXT = text;
+      TEXT_DIM = withAlpha(text, 0.86F);
+      MUTED = withAlpha(text, 0.62F);
+      LINE = withAlpha(mixColor(opaque(header), 0xFFFFFFFF, 0.10F), 0.55F);
+      ACCENT = accent;
+      ACCENT_BRIGHT = mixColor(accent, 0xFFFFFFFF, 0.24F);
+      ACCENT_DIM = mixColor(opaque(header), accent, 0.32F);
+      ROW_SELECTED = mixColor(opaque(header), accent, 0.18F);
+      INPUT_BG = mixColor(opaque(header), 0xFF000000, 0.26F);
+      GOLD = accent;
+      RED = mixColor(disabled, 0xFFFFFFFF, 0.22F);
+   }
+
+   private static int outlineBorderColor(ClickGui clickGui) {
+      return withAlpha(mixColor(opaque(clickGui.outlineColor.getColorInt((byte)0)), 0xFFFFFFFF, 0.22F), 0.85F);
    }
 
    public static int[] mouseClicked(ClickGuiWindow window, int mouseX, int mouseY, int mouseButton) {
@@ -167,6 +193,7 @@ public final class NewPanelChrome {
       GL11.glScaled(1.0 / (double)scale, 1.0 / (double)scale, 1.0);
       GlStateManager.translate((float)window.getX(), (float)window.getY(), 0.0F);
       ClickGui clickGui = ClientManagers.moduleManager.clickGui;
+      refreshTheme(clickGui);
       float fadeAlpha = window.getFadeAlpha();
       boolean fadeVisible = fadeAlpha > 0.0F;
       int bgColor = clickGui.backgroundColor.getColorInt((byte)0);
@@ -174,6 +201,16 @@ public final class NewPanelChrome {
          BlurShadowManager.enableOneShotPass(fadeVisible && clickGui.clickGui.isBlurActive(), fadeVisible && clickGui.clickGui.isShadowActive());
          BlurShadowManager.submitRenderTask(false, pass -> window.renderBackgroundPass(bgColor, clickGui, pass, fadeAlpha));
       }
+      float topInset = radius > 0.5F ? 1.0F : 0.0F;
+      RenderUtil.drawTopRoundedRect(
+         topInset,
+         topInset,
+         (float)width - topInset * 2.0F,
+         (float)HEADER_HEIGHT - topInset,
+         Math.max(0.0F, radius - topInset),
+         (byte)1,
+         clickGui.headerColor.getColorInt((byte)0)
+      );
       if (!window.isFullScreen() && clickGui.backgroundColor.getAlpha() > 0) {
          RenderUtil.drawResizeCornerTriangle(
             (float)(width - 20),
@@ -187,7 +224,7 @@ public final class NewPanelChrome {
       }
 
       if (!window.isFullScreen() && clickGui.outline.getValue()) {
-         RoundRectShader.getInstance().drawRoundedOutline2(0.5F, 0.5F, (float)width - 1.0F, (float)height - 1.0F, radius, 1.0F, 0x35FFFFFF);
+         RoundRectShader.getInstance().drawRoundedOutline2(0.5F, 0.5F, (float)width - 1.0F, (float)height - 1.0F, radius, 1.0F, outlineBorderColor(clickGui));
       }
 
       FontManager.rubikGuiBold.drawString(title, 22, (HEADER_HEIGHT - (int)FontManager.rubikGuiBold.getFontHeight()) / 2 + 1, TEXT);
@@ -211,10 +248,10 @@ public final class NewPanelChrome {
          boolean hovered = inside(cx - 15, 11, cx + 15, 41, mouseX, mouseY);
          float hover = animate(windowKey + "#ctrl#" + i, hovered ? 1.0F : 0.0F, 20.0F);
          if (hover > 0.01F) {
-            shader.drawRoundedRect2((float)(cx - 15), 11.0F, 30.0F, 30.0F, 6.0F, withAlpha(i == 2 ? 0x42D24B4B : 0x1CFFFFFF, hover));
+            shader.drawRoundedRect2((float)(cx - 15), 11.0F, 30.0F, 30.0F, 6.0F, withAlpha(i == 2 ? RED : 0xFFFFFF, (i == 2 ? 0.30F : 0.11F) * hover));
          }
 
-         int color = mixColor(0xFFB5B2B2, 0xFFFFFFFF, hover);
+         int color = mixColor(TEXT_DIM, 0xFFFFFFFF, hover);
          if (i == 0) {
             RenderUtil.drawLine2(cx - 6, controlCy, cx + 6, controlCy, 1.5F, color);
          } else if (i == 1) {

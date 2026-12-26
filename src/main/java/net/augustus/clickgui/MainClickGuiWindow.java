@@ -92,17 +92,6 @@ public class MainClickGuiWindow extends ClickGuiWindow {
    private static final int NEW_SIDEBAR_WIDTH = 232;
    private static final int NEW_MODULE_ROW_HEIGHT = 34;
    private static final int NEW_ROW_HEIGHT = 38;
-   private static final int NEW_ACCENT = 0xFF2F90D5;
-   private static final int NEW_ACCENT_DIM = 0xB82C7FB4;
-   private static final int NEW_TEXT = 0xFFF0EEEE;
-   private static final int NEW_TEXT_DIM = 0xFFC6C3C3;
-   private static final int NEW_MUTED = 0xFF8B8888;
-   private static final int NEW_LINE = 0xFF2D2C2C;
-   private static final int NEW_SWITCH_OFF = 0xFF4A4848;
-   private static final int NEW_SWITCH_ON = NEW_ACCENT;
-   private static final int NEW_SIDEBAR_SELECTED = 0xFF383737;
-   private static final int NEW_POPUP_BG = 0xFF2A2929;
-   private static final int NEW_GOLD = 0xFFD8A444;
    private static final int HIT_CATEGORY = 1;
    private static final int HIT_CONFIGS_TAB = 2;
    private static final int HIT_MODULE = 3;
@@ -290,6 +279,78 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       }
 
       return newAlpha << 24 | color & 0xFFFFFF;
+   }
+
+   private static int newOpaque(int color) {
+      return color | 0xFF000000;
+   }
+
+   private static int newBackgroundColor() {
+      return ClientManagers.moduleManager.clickGui.backgroundColor.getColorInt((byte)0);
+   }
+
+   private static int newHeaderColor() {
+      return ClientManagers.moduleManager.clickGui.headerColor.getColorInt((byte)0);
+   }
+
+   private static int newTextColor() {
+      return ClientManagers.moduleManager.clickGui.textColor.getColorInt((byte)0);
+   }
+
+   private static int newAccentColor() {
+      return ClientManagers.moduleManager.clickGui.hoverTextColor.getColorInt((byte)0);
+   }
+
+   private static int newEnabledColor() {
+      return ClientManagers.moduleManager.clickGui.enabledColor.getColorInt((byte)0);
+   }
+
+   private static int newDisabledColor() {
+      return ClientManagers.moduleManager.clickGui.disabledColor.getColorInt((byte)0);
+   }
+
+   private static int newOutlineColor() {
+      return ClientManagers.moduleManager.clickGui.outlineColor.getColorInt((byte)0);
+   }
+
+   private static int newAccentBrightColor() {
+      return newColorMix(newAccentColor(), 0xFFFFFFFF, 0.24F);
+   }
+
+   private static int newMutedTextColor() {
+      return newWithAlpha(newTextColor(), 0.62F);
+   }
+
+   private static int newDimTextColor() {
+      return newWithAlpha(newTextColor(), 0.86F);
+   }
+
+   private static int newSurfaceColor() {
+      return newColorMix(newOpaque(newHeaderColor()), 0xFFFFFFFF, 0.035F);
+   }
+
+   private static int newSurfaceHoverColor() {
+      return newColorMix(newSurfaceColor(), 0xFFFFFFFF, 0.085F);
+   }
+
+   private static int newInputColor() {
+      return newColorMix(newOpaque(newHeaderColor()), 0xFF000000, 0.26F);
+   }
+
+   private static int newBorderColor() {
+      return newColorMix(newOpaque(newHeaderColor()), 0xFFFFFFFF, 0.12F);
+   }
+
+   private static int newLineColor() {
+      return newWithAlpha(newColorMix(newOpaque(newHeaderColor()), 0xFFFFFFFF, 0.10F), 0.55F);
+   }
+
+   private static int newSelectedSurfaceColor() {
+      return newColorMix(newOpaque(newHeaderColor()), newAccentColor(), 0.18F);
+   }
+
+   private static int newOutlineBorderColor() {
+      return newWithAlpha(newColorMix(newOpaque(newOutlineColor()), 0xFFFFFFFF, 0.22F), 0.85F);
    }
 
    private static final class NewHitTarget {
@@ -726,7 +787,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       }
 
       if (!this.isFullScreen() && clickGui.outline.getValue()) {
-         RoundRectShader.getInstance().drawRoundedOutline2(0.5F, 0.5F, (float)this.getWidth() - 1.0F, (float)this.getHeight() - 1.0F, this.frameRadius(), 1.0F, 0x35FFFFFF);
+         RoundRectShader.getInstance().drawRoundedOutline2(0.5F, 0.5F, (float)this.getWidth() - 1.0F, (float)this.getHeight() - 1.0F, this.frameRadius(), 1.0F, newOutlineBorderColor());
       }
 
       this.newHitTargets.clear();
@@ -751,6 +812,17 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       int width = this.getWidth();
       CustomFontUtil body = FontManager.rubikGuiBody;
       RoundRectShader shader = RoundRectShader.getInstance();
+      float topInset = this.frameRadius() > 0.5F ? 1.0F : 0.0F;
+      RenderUtil.drawTopRoundedRect(
+         topInset,
+         topInset,
+         (float)width - topInset * 2.0F,
+         (float)NEW_TOP_HEIGHT - topInset,
+         Math.max(0.0F, this.frameRadius() - topInset),
+         (byte)1,
+         newHeaderColor()
+      );
+      shader.drawRoundedRect2(0.0F, (float)NEW_TOP_HEIGHT - 1.0F, (float)width, 1.0F, 0.0F, newLineColor());
       UiIconResources.drawIcon(NEW_CLIENT_LOGO, 18, 10, 32, 32, 1.0);
       ArrayList tabs = this.categoryTabs;
       int count = tabs.size();
@@ -811,7 +883,8 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       }
 
       if (activeIndex >= 0 && this.newTabIndicatorAlpha > 0.01F) {
-         shader.drawRoundedRect2(this.newTabIndicatorX, 12.0F, this.newTabIndicatorW, 28.0F, 7.0F, newWithAlpha(0xFF263C4A, this.newTabIndicatorAlpha));
+         int indicatorColor = newColorMix(newOpaque(newHeaderColor()), newAccentColor(), 0.32F);
+         shader.drawRoundedRect2(this.newTabIndicatorX, 12.0F, this.newTabIndicatorW, 28.0F, 7.0F, newWithAlpha(indicatorColor, this.newTabIndicatorAlpha));
       }
 
       for (int i = 0; i < count; i++) {
@@ -823,7 +896,9 @@ public class MainClickGuiWindow extends ClickGuiWindow {
             shader.drawRoundedRect2((float)tabLeft, 12.0F, (float)widths[i], 28.0F, 7.0F, newWithAlpha(0x18FFFFFF, hover));
          }
 
-         int color = active ? newColorMix(0xFF52A9E3, 0xFF86C8F3, hover) : newColorMix(0xFFD3D0D0, 0xFFFFFFFF, hover);
+         int color = active
+            ? newColorMix(newAccentColor(), newAccentBrightColor(), hover)
+            : newColorMix(newTextColor(), 0xFFFFFFFF, 0.25F + 0.65F * hover);
          int textX = tabLeft + (widths[i] - (int)body.getStringWidth(labels[i])) / 2;
          int textY = 12 + (28 - (int)body.getFontHeight()) / 2 + 1;
          body.drawString(labels[i], textX, textY, color);
@@ -835,13 +910,13 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       boolean searchHovered = newInside(searchX, searchY, searchX + this.getNewSearchWidth(), searchY + searchH, mouseX, mouseY);
       float searchHoverAnim = this.animateNew(newHoverAnimations, "search#hover", searchHovered ? 1.0F : 0.0F, 18.0F);
       float searchFocusAnim = this.animateNew(newHoverAnimations, "search#focus", this.searchField.isFocused() ? 1.0F : 0.0F, 18.0F);
-      shader.drawRoundedRect2((float)searchX, (float)searchY, (float)this.getNewSearchWidth(), (float)searchH, 8.0F, 0xFF191818);
-      int searchBorder = newColorMix(0xFF2D2C2C, 0xFF3A3939, searchHoverAnim);
-      searchBorder = newColorMix(searchBorder, 0xFF3E83AE, searchFocusAnim);
+      shader.drawRoundedRect2((float)searchX, (float)searchY, (float)this.getNewSearchWidth(), (float)searchH, 8.0F, newInputColor());
+      int searchBorder = newColorMix(newBorderColor(), newSurfaceHoverColor(), searchHoverAnim);
+      searchBorder = newColorMix(searchBorder, newAccentColor(), searchFocusAnim);
       shader.drawRoundedOutline2((float)searchX, (float)searchY, (float)this.getNewSearchWidth(), (float)searchH, 8.0F, 1.0F, searchBorder);
       int iconCx = searchX + 18;
       int iconCy = searchY + searchH / 2;
-      int searchIconColor = newColorMix(0xFF8B8888, 0xFFD0CDCD, Math.max(searchHoverAnim, searchFocusAnim));
+      int searchIconColor = newColorMix(newMutedTextColor(), newTextColor(), Math.max(searchHoverAnim, searchFocusAnim));
       shader.drawRoundedOutline2((float)(iconCx - 5), (float)(iconCy - 5), 10.0F, 10.0F, 5.0F, 1.3F, searchIconColor);
       RenderUtil.drawLine2(iconCx + 3, iconCy + 3, iconCx + 7, iconCy + 7, 1.4F, searchIconColor);
       this.searchField.drawNew(
@@ -852,7 +927,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
          this.getX(),
          this.getY(),
          body,
-         0xFFD7D4D4,
+         newTextColor(),
          "Search modules & settings",
          searchHovered,
          "",
@@ -877,10 +952,11 @@ public class MainClickGuiWindow extends ClickGuiWindow {
          boolean hovered = newInside(cx - 15, 11, cx + 15, 41, mouseX, mouseY);
          float hover = this.animateNew(newHoverAnimations, "ctrl#" + i, hovered ? 1.0F : 0.0F, 20.0F);
          if (hover > 0.01F) {
-            shader.drawRoundedRect2((float)(cx - 15), 11.0F, 30.0F, 30.0F, 6.0F, newWithAlpha(i == 2 ? 0x42D24B4B : 0x1CFFFFFF, hover));
+            int controlHoverColor = i == 2 ? newWithAlpha(newDisabledColor(), 0.30F * hover) : newWithAlpha(0xFFFFFFFF, 0.11F * hover);
+            shader.drawRoundedRect2((float)(cx - 15), 11.0F, 30.0F, 30.0F, 6.0F, controlHoverColor);
          }
 
-         int color = newColorMix(0xFFB5B2B2, 0xFFFFFFFF, hover);
+         int color = newColorMix(newDimTextColor(), 0xFFFFFFFF, hover);
          if (i == 0) {
             RenderUtil.drawLine2(cx - 6, controlCy, cx + 6, controlCy, 1.5F, color);
          } else if (i == 1) {
@@ -897,9 +973,9 @@ public class MainClickGuiWindow extends ClickGuiWindow {
    private void drawNewSidebar(int mouseX, int mouseY) {
       int width = this.getWidth();
       int height = this.getHeight();
-      RoundRectShader.getInstance().drawRoundedRect2((float)NEW_SIDEBAR_WIDTH - 1.0F, (float)NEW_TOP_HEIGHT, 1.0F, (float)(height - NEW_TOP_HEIGHT), 0.0F, NEW_LINE);
+      RoundRectShader.getInstance().drawRoundedRect2((float)NEW_SIDEBAR_WIDTH - 1.0F, (float)NEW_TOP_HEIGHT, 1.0F, (float)(height - NEW_TOP_HEIGHT), 0.0F, newLineColor());
       if (this.newConfigsSelected) {
-         FontManager.rubikGuiSmall.drawString("Configuration", 24.0, 72.0, NEW_MUTED);
+         FontManager.rubikGuiSmall.drawString("Configuration", 24.0, 72.0, newMutedTextColor());
          this.newSelectedRowAlpha = this.animateNew(this.newHoverAnimations, "sidebar#selectedAlpha", 0.0F, 18.0F);
          return;
       }
@@ -953,8 +1029,8 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       CustomFontUtil body = FontManager.rubikGuiBody;
       RoundRectShader shader = RoundRectShader.getInstance();
       if (this.newSelectedRowAlpha > 0.01F && !Float.isNaN(this.newSelectedRowY)) {
-         shader.drawRoundedRect2(12.0F, this.newSelectedRowY, 208.0F, 32.0F, 7.0F, newWithAlpha(NEW_SIDEBAR_SELECTED, this.newSelectedRowAlpha));
-         shader.drawRoundedRect2(13.0F, this.newSelectedRowY + 7.0F, 3.0F, 18.0F, 1.5F, newWithAlpha(NEW_ACCENT, this.newSelectedRowAlpha));
+         shader.drawRoundedRect2(12.0F, this.newSelectedRowY, 208.0F, 32.0F, 7.0F, newWithAlpha(newSelectedSurfaceColor(), this.newSelectedRowAlpha));
+         shader.drawRoundedRect2(13.0F, this.newSelectedRowY + 7.0F, 3.0F, 18.0F, 1.5F, newWithAlpha(newAccentColor(), this.newSelectedRowAlpha));
       }
 
       int rowY = listTop + this.newModuleScrollOffset;
@@ -971,14 +1047,14 @@ public class MainClickGuiWindow extends ClickGuiWindow {
             }
 
             float toggle = this.animateNew(this.newSwitchAnimations, module, module.isToggled() ? 1.0F : 0.0F, 16.0F);
-            int offColor = selected ? NEW_TEXT : newColorMix(NEW_TEXT_DIM, 0xFFFFFFFF, hover);
-            int onColor = selected ? 0xFF48A6E0 : NEW_ACCENT;
+            int offColor = selected ? newTextColor() : newColorMix(newDimTextColor(), newTextColor(), hover);
+            int onColor = selected ? newColorMix(newAccentColor(), 0xFFFFFFFF, 0.12F) : newAccentColor();
             int textColor = newColorMix(offColor, onColor, toggle);
             int textY = rowTop + (32 - (int)body.getFontHeight()) / 2 + 1;
             body.drawString(module.getName2(), 27, textY, textColor);
             if (toggle > 0.02F) {
                float dotSize = 3.5F + 1.5F * toggle;
-               shader.drawRoundedRect2(202.5F - dotSize / 2.0F, (float)rowTop + 16.5F - dotSize / 2.0F, dotSize, dotSize, dotSize / 2.0F, newWithAlpha(NEW_ACCENT, toggle));
+               shader.drawRoundedRect2(202.5F - dotSize / 2.0F, (float)rowTop + 16.5F - dotSize / 2.0F, dotSize, dotSize, dotSize / 2.0F, newWithAlpha(newAccentColor(), toggle));
             }
 
             if (rowTop >= listTop && rowTop + 32 <= listBottom) {
@@ -991,10 +1067,10 @@ public class MainClickGuiWindow extends ClickGuiWindow {
 
       GL11.glDisable(GL11.GL_SCISSOR_TEST);
       if (visibleModules.isEmpty()) {
-         FontManager.rubikGuiSmall.drawString("No module found", 24.0, 76.0, NEW_MUTED);
+         FontManager.rubikGuiSmall.drawString("No module found", 24.0, 76.0, newMutedTextColor());
       }
 
-      this.newModuleScrollBar.drawVerticalBar(222, listTop, 226, listBottom, listTop - this.newModuleScrollOffset, contentHeight, 0xFF5C5A5A);
+      this.newModuleScrollBar.drawVerticalBar(222, listTop, 226, listBottom, listTop - this.newModuleScrollOffset, contentHeight, newWithAlpha(newTextColor(), 0.35F));
    }
 
    private void drawNewMainPanel(int mouseX, int mouseY) {
@@ -1023,9 +1099,9 @@ public class MainClickGuiWindow extends ClickGuiWindow {
          return;
       }
 
-      FontManager.rubikGuiTitle.drawString(module.getName2(), contentX, 60.0, NEW_TEXT);
+      FontManager.rubikGuiTitle.drawString(module.getName2(), contentX, 60.0, newTextColor());
       if (module.getDescription() != null && !module.getDescription().isEmpty()) {
-         FontManager.rubikGuiSmall.drawString(module.getDescription(), contentX, 86.0, NEW_MUTED);
+         FontManager.rubikGuiSmall.drawString(module.getDescription(), contentX, 86.0, newMutedTextColor());
       }
 
       int switchW = 42;
@@ -1038,10 +1114,10 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       int moreCx = switchX - 24;
       boolean moreHovered = newInside(moreCx - 14, 58, moreCx + 14, 88, mouseX, mouseY);
       float moreHover = this.animateNew(this.newHoverAnimations, "more#hover", moreHovered || this.newMoreMenuOpen ? 1.0F : 0.0F, 18.0F);
-      int moreColor = newColorMix(0xFF9D9A9A, 0xFFFFFFFF, moreHover);
+      int moreColor = newColorMix(newMutedTextColor(), newTextColor(), moreHover);
       RoundRectShader shader = RoundRectShader.getInstance();
       if (moreHover > 0.01F) {
-         shader.drawRoundedRect2((float)(moreCx - 14), 59.0F, 28.0F, 28.0F, 7.0F, newWithAlpha(0x18FFFFFF, moreHover));
+         shader.drawRoundedRect2((float)(moreCx - 14), 59.0F, 28.0F, 28.0F, 7.0F, newWithAlpha(newAccentColor(), 0.14F * moreHover));
       }
 
       for (int i = -1; i <= 1; i++) {
@@ -1057,12 +1133,12 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       int keyBoxH = 24;
       int keyLabelW = (int)body.getStringWidth("Key");
       int keyLabelX = keyBoxX - 8 - keyLabelW;
-      body.drawString("Key", keyLabelX, keyBoxY + (keyBoxH - (int)body.getFontHeight()) / 2 + 1, NEW_MUTED);
-      shader.drawRoundedRect2((float)keyBoxX, (float)keyBoxY, (float)keyW, (float)keyBoxH, 6.0F, 0xFF181717);
-      shader.drawRoundedOutline2((float)keyBoxX, (float)keyBoxY, (float)keyW, (float)keyBoxH, 6.0F, 1.0F, 0xFF373535);
-      body.drawString(keyText, keyBoxX + (keyW - (int)body.getStringWidth(keyText)) / 2, keyBoxY + (keyBoxH - (int)body.getFontHeight()) / 2 + 1, 0xFFE3E0E0);
+      body.drawString("Key", keyLabelX, keyBoxY + (keyBoxH - (int)body.getFontHeight()) / 2 + 1, newMutedTextColor());
+      shader.drawRoundedRect2((float)keyBoxX, (float)keyBoxY, (float)keyW, (float)keyBoxH, 6.0F, newInputColor());
+      shader.drawRoundedOutline2((float)keyBoxX, (float)keyBoxY, (float)keyW, (float)keyBoxH, 6.0F, 1.0F, newBorderColor());
+      body.drawString(keyText, keyBoxX + (keyW - (int)body.getStringWidth(keyText)) / 2, keyBoxY + (keyBoxH - (int)body.getFontHeight()) / 2 + 1, newColorMix(newTextColor(), 0xFFFFFFFF, 0.28F));
       this.newHitTargets.add(new NewHitTarget(HIT_KEYBIND, keyLabelX - 4, 58, keyBoxX + keyW + 4, 88, module));
-      shader.drawRoundedRect2((float)contentX, 124.0F, (float)(contentRight - contentX), 1.0F, 0.0F, NEW_LINE);
+      shader.drawRoundedRect2((float)contentX, 124.0F, (float)(contentRight - contentX), 1.0F, 0.0F, newLineColor());
       int rowsTop = 138;
       int rowsBottom = height - 14;
       int contentHeight = this.layoutNewSettingRows(module);
@@ -1121,7 +1197,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
                int closeY = Math.min(rowY + row.height, visibleBottom) - 1;
                if (closeWidth > 4 && closeY >= visibleTop) {
                   RoundRectShader.getInstance().drawRoundedRect2(
-                     (float)closeLeft, (float)closeY, (float)closeWidth, 1.0F, 0.0F, newWithAlpha(0xFFD8A444, 0.38F)
+                     (float)closeLeft, (float)closeY, (float)closeWidth, 1.0F, 0.0F, newWithAlpha(newAccentColor(), 0.38F)
                   );
                }
             }
@@ -1130,10 +1206,10 @@ public class MainClickGuiWindow extends ClickGuiWindow {
 
       GL11.glDisable(GL11.GL_SCISSOR_TEST);
       if (this.newSettingRows.isEmpty()) {
-         FontManager.rubikGuiSmall.drawString("No settings", contentX + 2, rowsTop + 10, NEW_MUTED);
+         FontManager.rubikGuiSmall.drawString("No settings", contentX + 2, rowsTop + 10, newMutedTextColor());
       }
 
-      this.newSettingsScrollBar.drawVerticalBar(width - 18, rowsTop, width - 14, rowsBottom, rowsTop - this.newSettingsScrollOffset, contentHeight, 0xFF5C5A5A);
+      this.newSettingsScrollBar.drawVerticalBar(width - 18, rowsTop, width - 14, rowsBottom, rowsTop - this.newSettingsScrollOffset, contentHeight, newWithAlpha(newTextColor(), 0.35F));
    }
 
    private boolean isNewSettingVisible(Setting setting, Module module) {
@@ -1491,8 +1567,9 @@ public class MainClickGuiWindow extends ClickGuiWindow {
    private void drawNewSwitch(int x, int y, int width, int height, boolean on, boolean hovered, Object key) {
       float progress = this.animateNew(this.newSwitchAnimations, key, on ? 1.0F : 0.0F, 16.0F);
       float hover = this.animateNew(this.newHoverAnimations, "switchHover#" + key.hashCode(), hovered ? 1.0F : 0.0F, 18.0F);
-      int offColor = newColorMix(NEW_SWITCH_OFF, 0xFF585656, hover);
-      int trackColor = newColorMix(offColor, NEW_SWITCH_ON, progress);
+      int onColor = newEnabledColor();
+      int offColor = newColorMix(newDisabledColor(), 0xFFFFFFFF, 0.10F * hover);
+      int trackColor = newColorMix(offColor, onColor, progress);
       RoundRectShader.getInstance().drawRoundedRect2((float)x, (float)y, (float)width, (float)height, height / 2.0F, trackColor);
       float knob = height - 6.0F;
       float travel = (float)(width - 6) - knob;
@@ -1500,15 +1577,16 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       float knobSize = knob * (1.0F + 0.07F * hover);
       float knobY = (float)y + ((float)height - knobSize) / 2.0F;
       if (progress > 0.01F) {
-         RoundRectShader.getInstance().drawRoundedRect2(knobX - 0.8F, knobY - 0.8F, knobSize + 1.6F, knobSize + 1.6F, (knobSize + 1.6F) / 2.0F, newWithAlpha(0xFF145F90, 0.35F * progress));
+         RoundRectShader.getInstance().drawRoundedRect2(knobX - 0.8F, knobY - 0.8F, knobSize + 1.6F, knobSize + 1.6F, (knobSize + 1.6F) / 2.0F, newWithAlpha(onColor, 0.35F * progress));
       }
 
-      RoundRectShader.getInstance().drawRoundedRect2(knobX, knobY, knobSize, knobSize, knobSize / 2.0F, 0xFFF4F2F2);
+      int knobColor = newColorMix(newTextColor(), 0xFFFFFFFF, 0.86F + 0.14F * hover);
+      RoundRectShader.getInstance().drawRoundedRect2(knobX, knobY, knobSize, knobSize, knobSize / 2.0F, knobColor);
    }
 
    private void drawNewInfoIcon(int x, int y) {
       RoundRectShader shader = RoundRectShader.getInstance();
-      int iconColor = 0xFF858282;
+      int iconColor = newMutedTextColor();
       shader.drawRoundedOutline2((float)x, (float)y, 12.0F, 12.0F, 6.0F, 1.15F, iconColor);
       float centerX = (float)x + 6.0F;
       shader.drawRoundedRect2(centerX - 0.9F, (float)y + 3.05F, 1.8F, 1.8F, 0.9F, iconColor);
@@ -1533,8 +1611,8 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       int boxHeight = 24;
       int boxX = right - boxWidth;
       int boxY = y + (rowHeight - boxHeight) / 2;
-      shader.drawRoundedRect2((float)boxX, (float)boxY, (float)boxWidth, (float)boxHeight, 6.0F, 0xFF181717);
-      shader.drawRoundedOutline2((float)boxX + 0.5F, (float)boxY + 0.5F, (float)boxWidth - 1.0F, (float)boxHeight - 1.0F, 5.5F, 1.0F, 0xFF3E83AE);
+      shader.drawRoundedRect2((float)boxX, (float)boxY, (float)boxWidth, (float)boxHeight, 6.0F, newInputColor());
+      shader.drawRoundedOutline2((float)boxX + 0.5F, (float)boxY + 0.5F, (float)boxWidth - 1.0F, (float)boxHeight - 1.0F, 5.5F, 1.0F, newAccentColor());
       String text = this.newEditingDoubleText == null ? "" : this.newEditingDoubleText;
       int caret = Math.max(0, Math.min(text.length(), this.newEditingDoubleCaret));
       int anchor = Math.max(0, Math.min(text.length(), this.newEditingDoubleSelectionAnchor));
@@ -1572,18 +1650,18 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       if (selectionStart != selectionEnd) {
          double selStart = (double)textX + body.getStringWidth(text.substring(0, selectionStart));
          double selEnd = (double)textX + body.getStringWidth(text.substring(0, selectionEnd));
-         RenderUtil.drawRect(selStart, textY - 1.0, selEnd, textY + textHeight - 1.0, new Color(47, 144, 213, 120).getRGB());
+         RenderUtil.drawRect(selStart, textY - 1.0, selEnd, textY + textHeight - 1.0, newWithAlpha(newAccentColor(), 0.47F));
       }
 
       if (text.isEmpty()) {
-         body.drawString("0", textX, textY, NEW_MUTED);
+         body.drawString("0", textX, textY, newMutedTextColor());
       } else {
-         body.drawString(text, textX, textY, NEW_TEXT);
+         body.drawString(text, textX, textY, newTextColor());
       }
 
       if (selectionStart == selectionEnd && (System.currentTimeMillis() - this.newEditingDoubleEditTime) % 1000L < 550L) {
          double caretX = (double)textX + caretPixel;
-         RenderUtil.drawRect(caretX, textY - 1.0, caretX + 1.0, textY + textHeight - 1.0, NEW_TEXT);
+         RenderUtil.drawRect(caretX, textY - 1.0, caretX + 1.0, textY + textHeight - 1.0, newTextColor());
       }
 
       this.applyNewSettingsClip();
@@ -1600,7 +1678,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       for (int level = 1; level <= row.depth; level++) {
          int guideX = baseLeft + (level - 1) * 16 + 4;
          boolean immediate = level == row.depth;
-         int guideColor = newWithAlpha(0xFFD8A444, immediate ? 0.42F : 0.20F);
+         int guideColor = newWithAlpha(newAccentColor(), immediate ? 0.42F : 0.20F);
          shader.drawRoundedRect2((float)guideX, (float)y, 2.0F, (float)row.height, 1.0F, guideColor);
       }
 
@@ -1609,7 +1687,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       int tickY = y + row.height / 2 - (row.setting instanceof SettingGroup ? 2 : 0);
       if (targetX > immediateGuideX && !row.panelOptions) {
          shader.drawRoundedRect2(
-            (float)immediateGuideX, (float)tickY, (float)(targetX - immediateGuideX), 1.0F, 0.0F, newWithAlpha(0xFFD8A444, 0.30F)
+            (float)immediateGuideX, (float)tickY, (float)(targetX - immediateGuideX), 1.0F, 0.0F, newWithAlpha(newAccentColor(), 0.30F)
          );
       }
    }
@@ -1635,7 +1713,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
          SettingGroup group = (SettingGroup)setting;
          boolean hovered = newInside(left, y, right, y + row.height - 4, mouseX, mouseY);
          float hover = this.animateNew(this.newHoverAnimations, "groupHover#" + System.identityHashCode(group), hovered ? 1.0F : 0.0F, 18.0F);
-         int color = newColorMix(NEW_GOLD, 0xFFE7B65B, hover);
+         int color = newColorMix(newAccentColor(), newAccentBrightColor(), hover);
          float expanded = row.groupExpansion;
          int arrowCx = left + 4;
          int arrowCy = y + row.height / 2 - 2;
@@ -1652,7 +1730,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
          FontManager.rubikGuiBold.drawString(label, labelX, labelY, color);
          int lineStart = labelX + (int)FontManager.rubikGuiBold.getStringWidth(label) + 10;
          if (lineStart < right - 4) {
-            shader.drawRoundedRect2((float)lineStart, (float)(arrowCy), (float)(right - lineStart), 1.0F, 0.0F, newWithAlpha(0x28FFFFFF, 0.75F + 0.25F * hover));
+            shader.drawRoundedRect2((float)lineStart, (float)(arrowCy), (float)(right - lineStart), 1.0F, 0.0F, newWithAlpha(newAccentColor(), 0.24F * (0.75F + 0.25F * hover)));
          }
 
          if (group.hasDescription() && newInside(labelX, y, labelX + (int)FontManager.rubikGuiBold.getStringWidth(label), y + row.height - 4, mouseX, mouseY)) {
@@ -1671,12 +1749,12 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       boolean rowHovered = newInside(left, y, right, y + row.height, mouseX, mouseY);
       float rowHover = this.animateNew(this.newHoverAnimations, "rowHover#" + System.identityHashCode(setting), rowHovered ? 1.0F : 0.0F, 18.0F);
       if (rowHover > 0.01F) {
-         shader.drawRoundedRect2((float)(left - 4), (float)(y + 2), (float)(right - left + 8), (float)(row.height - 4), 6.0F, newWithAlpha(0x0DFFFFFF, rowHover));
+         shader.drawRoundedRect2((float)(left - 4), (float)(y + 2), (float)(right - left + 8), (float)(row.height - 4), 6.0F, newWithAlpha(newAccentColor(), 0.065F * rowHover));
       }
 
       if (setting instanceof BooleanValue) {
          BooleanValue booleanValue = (BooleanValue)setting;
-         titleFont.drawString(label, labelX, textY, newColorMix(NEW_TEXT, 0xFFFFFFFF, rowHover));
+         titleFont.drawString(label, labelX, textY, newColorMix(newTextColor(), 0xFFFFFFFF, rowHover));
          int infoX = labelX + (int)titleFont.getStringWidth(label) + 10;
          if (booleanValue.hasDescription()) {
             this.drawNewInfoIcon(infoX, y + (row.height - 12) / 2);
@@ -1695,7 +1773,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       } else if (setting instanceof DoubleValue) {
          DoubleValue doubleValue = (DoubleValue)setting;
          boolean hovered = rowHovered;
-         titleFont.drawString(label, labelX, textY, newColorMix(NEW_TEXT, 0xFFFFFFFF, rowHover));
+         titleFont.drawString(label, labelX, textY, newColorMix(newTextColor(), 0xFFFFFFFF, rowHover));
          int decimalPlaces = doubleValue.getDecimalPlaces();
          double value = doubleValue.getValue();
          String valueText = decimalPlaces <= 0 ? String.valueOf(Math.round(value)) : String.format(Locale.ROOT, "%." + decimalPlaces + "f", value);
@@ -1712,27 +1790,28 @@ public class MainClickGuiWindow extends ClickGuiWindow {
          if (ClientManagers.moduleManager.clickGui.isClassicStyle()) {
             int sliderHeight = 16;
             int sliderY = y + (row.height - sliderHeight) / 2;
-            int borderColor = newColorMix(0xFF4A4848, 0xFF6B6868, Math.max(rowHover, knobHover));
-            shader.drawRoundedRect2((float)trackX, (float)sliderY, (float)trackW, (float)sliderHeight, 3.0F, 0xFF242323);
+            int borderColor = newColorMix(newBorderColor(), newColorMix(newBorderColor(), 0xFFFFFFFF, 0.22F), Math.max(rowHover, knobHover));
+            shader.drawRoundedRect2((float)trackX, (float)sliderY, (float)trackW, (float)sliderHeight, 3.0F, newInputColor());
             shader.drawRoundedOutline2(
                (float)trackX + 0.5F, (float)sliderY + 0.5F, (float)trackW - 1.0F, (float)sliderHeight - 1.0F, 2.5F, 1.0F, borderColor
             );
             if (ratio > 0.0F) {
                float fillWidth = Math.max(1.0F, (float)(trackW - 4) * ratio);
                shader.drawRoundedRect2(
-                  (float)(trackX + 2), (float)(sliderY + 2), fillWidth, (float)(sliderHeight - 4), 1.5F, newColorMix(NEW_ACCENT, 0xFF58B4EC, knobHover)
+                  (float)(trackX + 2), (float)(sliderY + 2), fillWidth, (float)(sliderHeight - 4), 1.5F, newColorMix(newAccentColor(), newAccentBrightColor(), knobHover)
                );
             }
          } else {
             int trackY = y + row.height / 2 - 2;
-            shader.drawRoundedRect2((float)trackX, (float)trackY, (float)trackW, 4.0F, 2.0F, 0xFF3D3B3B);
+            int trackColor = newColorMix(newOpaque(newBackgroundColor()), newTextColor(), 0.16F);
+            shader.drawRoundedRect2((float)trackX, (float)trackY, (float)trackW, 4.0F, 2.0F, trackColor);
             if (ratio > 0.0F) {
-               shader.drawRoundedRect2((float)trackX, (float)trackY, (float)Math.max(2.0F, trackW * ratio), 4.0F, 2.0F, NEW_ACCENT);
+               shader.drawRoundedRect2((float)trackX, (float)trackY, (float)Math.max(2.0F, trackW * ratio), 4.0F, 2.0F, newColorMix(newAccentColor(), newAccentBrightColor(), knobHover));
             }
 
             float knobSize = 8.5F + 1.5F * knobHover;
             float knobX = (float)trackX + (float)trackW * ratio - knobSize / 2.0F;
-            shader.drawRoundedRect2(knobX, (float)(trackY + 2) - knobSize / 2.0F, knobSize, knobSize, knobSize / 2.0F, newColorMix(0xFFE6E3E3, 0xFFFFFFFF, knobHover));
+            shader.drawRoundedRect2(knobX, (float)(trackY + 2) - knobSize / 2.0F, knobSize, knobSize, knobSize / 2.0F, newColorMix(newTextColor(), 0xFFFFFFFF, 0.72F + 0.28F * knobHover));
          }
          boolean editing = this.newEditingDouble == doubleValue;
          int valueHitLeft = right - 86;
@@ -1743,10 +1822,10 @@ public class MainClickGuiWindow extends ClickGuiWindow {
          } else {
             if (valueHover > 0.01F) {
                int highlightLeft = right - Math.max(46, valueW) - 8;
-               shader.drawRoundedRect2((float)highlightLeft, (float)(y + (row.height - 24) / 2), (float)(right - highlightLeft), 24.0F, 6.0F, newWithAlpha(0x14FFFFFF, valueHover));
+               shader.drawRoundedRect2((float)highlightLeft, (float)(y + (row.height - 24) / 2), (float)(right - highlightLeft), 24.0F, 6.0F, newWithAlpha(newAccentColor(), 0.08F * valueHover));
             }
 
-            titleFont.drawString(valueText, right - valueW, textY, newColorMix(0xFFBAB7B7, 0xFFFFFFFF, Math.max(rowHover, valueHover)));
+            titleFont.drawString(valueText, right - valueW, textY, newColorMix(newDimTextColor(), newTextColor(), Math.max(rowHover, valueHover)));
          }
 
          this.newHitTargets.add(new NewHitTarget(HIT_DOUBLE, trackX - 8, y, trackX + trackW + 8, y + row.height, doubleValue, null, trackX, trackW));
@@ -1783,7 +1862,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
             total += gap * (options.length - 1);
          }
 
-         titleFont.drawString(label, labelX, textY, newColorMix(NEW_TEXT, 0xFFFFFFFF, rowHover));
+         titleFont.drawString(label, labelX, textY, newColorMix(newTextColor(), 0xFFFFFFFF, rowHover));
          int pillX = right - total;
          for (int i = 0; i < options.length; i++) {
             String option = SettingNameManager.displayOption(stringValue, options[i]);
@@ -1792,9 +1871,9 @@ public class MainClickGuiWindow extends ClickGuiWindow {
             String animKey = "strPill#" + System.identityHashCode(stringValue) + "#" + i;
             float hover = this.animateNew(this.newHoverAnimations, "pillHover#" + System.identityHashCode(stringValue) + "#" + i, hovered ? 1.0F : 0.0F, 18.0F);
             float selection = this.animateNew(this.newSwitchAnimations, animKey, selected ? 1.0F : 0.0F, 16.0F);
-            int baseFill = newColorMix(0xFF323131, 0xFF444242, hover);
-            int pillFill = newColorMix(baseFill, NEW_ACCENT, selection);
-            int pillText = newColorMix(0xFFC9C6C6, 0xFFFFFFFF, selection);
+            int baseFill = newColorMix(newSurfaceColor(), newSurfaceHoverColor(), hover);
+            int pillFill = newColorMix(baseFill, newAccentColor(), selection);
+            int pillText = newColorMix(newDimTextColor(), newColorMix(newTextColor(), 0xFFFFFFFF, 0.65F), selection);
             shader.drawRoundedRect2((float)pillX, (float)pillY, (float)widths[i], (float)pillH, 6.0F, pillFill);
             titleFont.drawString(option, pillX + (widths[i] - (int)titleFont.getStringWidth(option)) / 2, pillY + (pillH - (int)titleFont.getFontHeight()) / 2 + 1, pillText);
             this.newHitTargets.add(new NewHitTarget(HIT_STRING, pillX, pillY, pillX + widths[i], pillY + pillH, stringValue, options[i]));
@@ -1825,7 +1904,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
    private void drawNewSettingDivider(NewSettingRow row, int left, int right, int y) {
       RoundRectShader shader = RoundRectShader.getInstance();
       if (row.depth == 0) {
-         shader.drawRoundedRect2((float)left, (float)(y + row.height - 1), (float)(right - left), 1.0F, 0.0F, NEW_LINE);
+         shader.drawRoundedRect2((float)left, (float)(y + row.height - 1), (float)(right - left), 1.0F, 0.0F, newLineColor());
       } else {
          int dividerLeft = left + 2;
          int dividerRight = right - 10;
@@ -1836,7 +1915,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
                (float)(dividerRight - dividerLeft),
                1.0F,
                0.0F,
-               newWithAlpha(0xFF292828, 1.0F)
+               newWithAlpha(newLineColor(), 0.70F)
             );
          }
       }
@@ -1881,7 +1960,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       String label = stringValue.getDisplayName();
       int labelX = left + 2;
       int textY = y + (row.height - (int)titleFont.getFontHeight()) / 2 + 1;
-      titleFont.drawString(label, labelX, textY, newColorMix(NEW_TEXT, 0xFFFFFFFF, rowHover));
+      titleFont.drawString(label, labelX, textY, newColorMix(newTextColor(), 0xFFFFFFFF, rowHover));
 
       String selected = stringValue.getSelectedValue();
       String selectedDisplay = selected == null || selected.isEmpty() ? "None" : SettingNameManager.displayOption(stringValue, selected);
@@ -1896,12 +1975,12 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       int valueW = (int)titleFont.getStringWidth(valueText);
       int pillW = Math.min(valueMaxWidth + 16, valueW + 16);
       int pillX = valueRight - pillW;
-      int pillFill = newWithAlpha(NEW_ACCENT, 0.16F + 0.1F * rowHover);
-      int pillTextColor = newColorMix(NEW_ACCENT, 0xFF6BC2F5, rowHover);
+      int pillFill = newWithAlpha(newAccentColor(), 0.16F + 0.1F * rowHover);
+      int pillTextColor = newColorMix(newAccentColor(), newAccentBrightColor(), rowHover);
       shader.drawRoundedRect2((float)pillX, (float)pillY, (float)pillW, (float)pillH, 6.0F, pillFill);
       titleFont.drawString(valueText, pillX + (pillW - valueW) / 2, pillY + (pillH - (int)titleFont.getFontHeight()) / 2 + 1, pillTextColor);
 
-      int arrowColor = newColorMix(0xFF9A9797, 0xFFE8E4E4, rowHover);
+      int arrowColor = newColorMix(newMutedTextColor(), newAccentBrightColor(), rowHover);
       GL11.glPushMatrix();
       GL11.glTranslatef((float)arrowCx, (float)arrowCy, 0.0F);
       GL11.glRotatef(90.0F * row.groupExpansion, 0.0F, 0.0F, 1.0F);
@@ -1949,9 +2028,9 @@ public class MainClickGuiWindow extends ClickGuiWindow {
          String animKey = "strPill#" + System.identityHashCode(stringValue) + "#" + i;
          float hover = this.animateNew(this.newHoverAnimations, "pillHover#" + System.identityHashCode(stringValue) + "#" + i, hovered ? 1.0F : 0.0F, 18.0F);
          float selection = this.animateNew(this.newSwitchAnimations, animKey, selected ? 1.0F : 0.0F, 16.0F);
-         int baseFill = newColorMix(0xFF323131, 0xFF444242, hover);
-         int pillFill = newColorMix(baseFill, NEW_ACCENT, selection);
-         int pillText = newColorMix(0xFFC9C6C6, 0xFFFFFFFF, selection);
+         int baseFill = newColorMix(newSurfaceColor(), newSurfaceHoverColor(), hover);
+         int pillFill = newColorMix(baseFill, newAccentColor(), selection);
+         int pillText = newColorMix(newDimTextColor(), newColorMix(newTextColor(), 0xFFFFFFFF, 0.65F), selection);
          shader.drawRoundedRect2((float)pillX, (float)pillY, (float)pillW, (float)pillH, 6.0F, pillFill);
          titleFont.drawString(option, pillX + (pillW - (int)titleFont.getStringWidth(option)) / 2, pillY + (pillH - (int)titleFont.getFontHeight()) / 2 + 1, pillText);
          this.newHitTargets.add(new NewHitTarget(HIT_STRING, pillX, pillY, pillX + pillW, pillY + pillH, stringValue, options[i]));
@@ -1965,7 +2044,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       String label = setting.getDisplayName();
       int labelX = left + 2;
       int textY = y + (row.height - (int)titleFont.getFontHeight()) / 2 + 1;
-      titleFont.drawString(label, labelX, textY, newColorMix(NEW_TEXT, 0xFFFFFFFF, rowHover));
+      titleFont.drawString(label, labelX, textY, newColorMix(newTextColor(), 0xFFFFFFFF, rowHover));
 
       String summary = this.getNewMultiSummary(setting);
       boolean empty = "None".equals(summary);
@@ -1980,12 +2059,12 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       int valueW = (int)titleFont.getStringWidth(valueText);
       int pillW = Math.min(valueMaxWidth + 16, valueW + 16);
       int pillX = valueRight - pillW;
-      int pillFill = empty ? newWithAlpha(0xFFA09C9C, 0.13F + 0.07F * rowHover) : newWithAlpha(NEW_ACCENT, 0.16F + 0.1F * rowHover);
-      int pillTextColor = empty ? newColorMix(NEW_MUTED, 0xFFE8E4E4, rowHover) : newColorMix(NEW_ACCENT, 0xFF6BC2F5, rowHover);
+      int pillFill = empty ? newWithAlpha(newMutedTextColor(), 0.13F + 0.07F * rowHover) : newWithAlpha(newAccentColor(), 0.16F + 0.1F * rowHover);
+      int pillTextColor = empty ? newColorMix(newMutedTextColor(), newDimTextColor(), rowHover) : newColorMix(newAccentColor(), newAccentBrightColor(), rowHover);
       shader.drawRoundedRect2((float)pillX, (float)pillY, (float)pillW, (float)pillH, 6.0F, pillFill);
       titleFont.drawString(valueText, pillX + (pillW - valueW) / 2, pillY + (pillH - (int)titleFont.getFontHeight()) / 2 + 1, pillTextColor);
 
-      int arrowColor = newColorMix(0xFF9A9797, 0xFFE8E4E4, rowHover);
+      int arrowColor = newColorMix(newMutedTextColor(), newAccentBrightColor(), rowHover);
       GL11.glPushMatrix();
       GL11.glTranslatef((float)arrowCx, (float)arrowCy, 0.0F);
       GL11.glRotatef(90.0F * row.groupExpansion, 0.0F, 0.0F, 1.0F);
@@ -2030,9 +2109,9 @@ public class MainClickGuiWindow extends ClickGuiWindow {
          String animKey = "multiPill#" + System.identityHashCode(setting) + "#" + i;
          float hover = this.animateNew(this.newHoverAnimations, "multiPillHover#" + System.identityHashCode(setting) + "#" + i, hovered ? 1.0F : 0.0F, 18.0F);
          float selection = this.animateNew(this.newSwitchAnimations, animKey, selected ? 1.0F : 0.0F, 16.0F);
-         int baseFill = newColorMix(0xFF323131, 0xFF444242, hover);
-         int pillFill = newColorMix(baseFill, NEW_ACCENT, selection);
-         int pillText = newColorMix(0xFFC9C6C6, 0xFFFFFFFF, selection);
+         int baseFill = newColorMix(newSurfaceColor(), newSurfaceHoverColor(), hover);
+         int pillFill = newColorMix(baseFill, newAccentColor(), selection);
+         int pillText = newColorMix(newDimTextColor(), newColorMix(newTextColor(), 0xFFFFFFFF, 0.65F), selection);
          shader.drawRoundedRect2((float)pillX, (float)pillY, (float)pillW, (float)pillH, 6.0F, pillFill);
          titleFont.drawString(option, pillX + (pillW - (int)titleFont.getStringWidth(option)) / 2, pillY + (pillH - (int)titleFont.getFontHeight()) / 2 + 1, pillText);
          this.newHitTargets.add(new NewHitTarget(HIT_MULTI_OPTION, pillX, pillY, pillX + pillW, pillY + pillH, setting, String.valueOf(i)));
@@ -2041,9 +2120,9 @@ public class MainClickGuiWindow extends ClickGuiWindow {
    }
 
    private void drawNewConfigsPanel(int mouseX, int mouseY, int contentX, int contentRight) {
-      FontManager.rubikGuiTitle.drawString("Configs", contentX, 60.0, NEW_TEXT);
-      FontManager.rubikGuiSmall.drawString("Local client configuration files", contentX, 86.0, NEW_MUTED);
-      RoundRectShader.getInstance().drawRoundedRect2((float)contentX, 124.0F, (float)(contentRight - contentX), 1.0F, 0.0F, NEW_LINE);
+      FontManager.rubikGuiTitle.drawString("Configs", contentX, 60.0, newTextColor());
+      FontManager.rubikGuiSmall.drawString("Local client configuration files", contentX, 86.0, newMutedTextColor());
+      RoundRectShader.getInstance().drawRoundedRect2((float)contentX, 124.0F, (float)(contentRight - contentX), 1.0F, 0.0F, newLineColor());
       CustomFontUtil body = FontManager.rubikGuiBody;
       RoundRectShader shader = RoundRectShader.getInstance();
       int y = 142;
@@ -2057,8 +2136,8 @@ public class MainClickGuiWindow extends ClickGuiWindow {
 
          String path = configFile.getFilePath();
          String name = path == null ? "config" : new File(path).getName();
-         shader.drawRoundedRect2((float)contentX, (float)y, (float)(contentRight - contentX), 36.0F, 8.0F, 0xFF282727);
-         body.drawString(name, contentX + 16, y + (36 - (int)body.getFontHeight()) / 2 + 1, NEW_TEXT);
+         shader.drawRoundedRect2((float)contentX, (float)y, (float)(contentRight - contentX), 36.0F, 8.0F, newSurfaceColor());
+         body.drawString(name, contentX + 16, y + (36 - (int)body.getFontHeight()) / 2 + 1, newTextColor());
          int loadW = 60;
          int saveW = 60;
          int saveX = contentRight - 12 - saveW;
@@ -2067,10 +2146,10 @@ public class MainClickGuiWindow extends ClickGuiWindow {
          boolean saveHovered = newInside(saveX, y + 5, saveX + saveW, y + 31, mouseX, mouseY);
          float loadHover = this.animateNew(this.newHoverAnimations, "cfgLoad#" + System.identityHashCode(configFile), loadHovered ? 1.0F : 0.0F, 18.0F);
          float saveHover = this.animateNew(this.newHoverAnimations, "cfgSave#" + System.identityHashCode(configFile), saveHovered ? 1.0F : 0.0F, 18.0F);
-         shader.drawRoundedRect2((float)loadX, (float)y + 5.0F, (float)loadW, 26.0F, 6.0F, newColorMix(0xFF343232, 0xFF454343, loadHover));
-         shader.drawRoundedRect2((float)saveX, (float)y + 5.0F, (float)saveW, 26.0F, 6.0F, newColorMix(NEW_ACCENT, 0xFF58B4EC, saveHover));
-         FontManager.rubikGuiSmall.drawString("Load", loadX + (loadW - (int)FontManager.rubikGuiSmall.getStringWidth("Load")) / 2, y + 11, 0xFFE0DDDD);
-         FontManager.rubikGuiSmall.drawString("Save", saveX + (saveW - (int)FontManager.rubikGuiSmall.getStringWidth("Save")) / 2, y + 11, 0xFFFFFFFF);
+         shader.drawRoundedRect2((float)loadX, (float)y + 5.0F, (float)loadW, 26.0F, 6.0F, newColorMix(newSurfaceColor(), newSurfaceHoverColor(), loadHover));
+         shader.drawRoundedRect2((float)saveX, (float)y + 5.0F, (float)saveW, 26.0F, 6.0F, newColorMix(newAccentColor(), newAccentBrightColor(), saveHover));
+         FontManager.rubikGuiSmall.drawString("Load", loadX + (loadW - (int)FontManager.rubikGuiSmall.getStringWidth("Load")) / 2, y + 11, newColorMix(newTextColor(), 0xFFFFFFFF, 0.55F));
+         FontManager.rubikGuiSmall.drawString("Save", saveX + (saveW - (int)FontManager.rubikGuiSmall.getStringWidth("Save")) / 2, y + 11, newColorMix(newTextColor(), 0xFFFFFFFF, 0.85F));
          this.newHitTargets.add(new NewHitTarget(HIT_CONFIG_LOAD, loadX, y + 5, loadX + loadW, y + 31, configFile));
          this.newHitTargets.add(new NewHitTarget(HIT_CONFIG_SAVE, saveX, y + 5, saveX + saveW, y + 31, configFile));
          y += rowH + 6;
@@ -2109,8 +2188,8 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       GL11.glScaled((double)popupScale, (double)popupScale, 1.0);
       GL11.glTranslatef(-pivotX, -pivotY, 0.0F);
       RoundRectShader shader = RoundRectShader.getInstance();
-      shader.drawRoundedRect2((float)x, (float)y, (float)width, (float)height, 10.0F, newWithAlpha(0xF52A2929, 0.35F + 0.65F * this.newPopupProgress));
-      shader.drawRoundedOutline2((float)x, (float)y, (float)width, (float)height, 10.0F, 1.0F, newWithAlpha(0xFF464343, this.newPopupProgress));
+      shader.drawRoundedRect2((float)x, (float)y, (float)width, (float)height, 10.0F, newWithAlpha(newSurfaceColor(), 0.35F + 0.61F * this.newPopupProgress));
+      shader.drawRoundedOutline2((float)x, (float)y, (float)width, (float)height, 10.0F, 1.0F, newWithAlpha(newBorderColor(), this.newPopupProgress));
       CustomFontUtil body = FontManager.rubikGuiBody;
       String[] labels = new String[]{"Show in ArrayList", "Toggle Sound", "Key Hold Mode", "Load from Config", "Reset Module"};
       boolean[] values = new boolean[]{module.isShownInArrayList(), module.isToggleSoundEnabled(), module.isKeyHoldMode(), module.isLoadFromConfig(), false};
@@ -2121,10 +2200,12 @@ public class MainClickGuiWindow extends ClickGuiWindow {
          boolean hovered = newInside(x + 6, rowY, x + width - 6, rowY + rowH, mouseX, mouseY);
          float hover = this.animateNew(this.newHoverAnimations, "menuHover#" + i, hovered ? 1.0F : 0.0F, 18.0F);
          if (hover > 0.01F) {
-            shader.drawRoundedRect2((float)(x + 6), (float)(rowY + 2), (float)(width - 12), 28.0F, 6.0F, newWithAlpha(0x14FFFFFF, hover));
+            shader.drawRoundedRect2((float)(x + 6), (float)(rowY + 2), (float)(width - 12), 28.0F, 6.0F, newWithAlpha(newAccentColor(), 0.12F * hover));
          }
 
-         int textColor = i == rows - 1 ? newColorMix(NEW_GOLD, 0xFFE7B65B, hover) : newColorMix(NEW_TEXT, 0xFFFFFFFF, hover);
+         int textColor = i == rows - 1
+            ? newColorMix(newDisabledColor(), newColorMix(newDisabledColor(), 0xFFFFFFFF, 0.45F), hover)
+            : newColorMix(newTextColor(), 0xFFFFFFFF, hover);
          body.drawString(labels[i], x + 16, rowY + (rowH - (int)body.getFontHeight()) / 2 + 1, textColor);
          if (i < rows - 1) {
             this.drawNewSwitch(x + width - 16 - 38, rowY + 6, 38, 20, values[i], hovered, "menuSwitch#" + module.getName() + "#" + i);
@@ -2190,12 +2271,12 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       int boxH = lines.size() * lineHeight + 12;
       int boxX = Math.max(8, Math.min(x, this.getWidth() - boxW - 8));
       int boxY = Math.max(8, Math.min(y, this.getHeight() - boxH - 8));
-      RoundRectShader.getInstance().drawRoundedRect2((float)boxX, (float)boxY, (float)boxW, (float)boxH, 6.0F, 0xF01A1919);
-      RoundRectShader.getInstance().drawRoundedOutline2((float)boxX, (float)boxY, (float)boxW, (float)boxH, 6.0F, 1.0F, 0xFF3D3B3B);
+      RoundRectShader.getInstance().drawRoundedRect2((float)boxX, (float)boxY, (float)boxW, (float)boxH, 6.0F, newWithAlpha(newInputColor(), 0.96F));
+      RoundRectShader.getInstance().drawRoundedOutline2((float)boxX, (float)boxY, (float)boxW, (float)boxH, 6.0F, 1.0F, newBorderColor());
       int textY = boxY + 6;
 
       for (Object object2 : lines) {
-         font.drawString((String)object2, boxX + 8, textY, 0xFFDAD7D7);
+         font.drawString((String)object2, boxX + 8, textY, newTextColor());
          textY += lineHeight;
       }
    }
