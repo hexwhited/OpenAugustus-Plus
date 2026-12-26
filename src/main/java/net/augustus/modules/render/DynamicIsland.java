@@ -108,6 +108,7 @@ public class DynamicIsland extends Module implements RenderListener {
     private final DoubleValue scale;
     private final StringValue font;
     private final ColorSetting islandColor;
+    private final ColorSetting equalizerColor;
     private final BooleanValue liquidGlass;
     private final StringValue glassSurface;
     private final BlurShadowSettings effects;
@@ -183,6 +184,7 @@ public class DynamicIsland extends Module implements RenderListener {
         this.scale = new DoubleValue(this, "Scale", 1.0, 0.5, 3.0, 2);
         this.font = new StringValue(this, "Font", "Rubik", FontManager.getFontOptions());
         this.islandColor = new ColorSetting(this, "Color", new Color(0, 0, 0, 190));
+        this.equalizerColor = new ColorSetting(this, "EqualizerColor", new Color(255, 255, 255, 255));
         this.liquidGlass = new BooleanValue(this, "LiquidGlass", true);
         this.glassSurface = (StringValue) new StringValue(this, "GlassSurface", "Liquid", new String[]{"Liquid", "Clear", "Frosted", "Hybrid"}).withVisibility(() -> this.liquidGlass.getValue());
         this.effects = new BlurShadowSettings(this).withCustomShadowColor(Color.BLACK);
@@ -668,14 +670,16 @@ public class DynamicIsland extends Module implements RenderListener {
     }
 
     private void drawEqualizer(float x, float centerY, float unit, float alpha) {
-        int accent = (int) (accentRed * 255.0F) << 16 | (int) (accentGreen * 255.0F) << 8 | (int) (accentBlue * 255.0F);
+        int argb = equalizerColor.getColorInt(0);
+        int barColor = argb & 0xFFFFFF;
+        float barAlpha = ((argb >>> 24) & 0xFF) / 255.0F;
         double time = frameNanos / 1.0E9;
         for (int i = 0; i < EQ_BARS; i++) {
             float wave = 0.6F + 0.27F * (float) Math.sin(time * EQ_SPEEDS[i]) + 0.13F * (float) Math.sin(time * EQ_SPEEDS[i] * 1.7 + i);
             float barH = EQ_H * lerp(0.22F, wave, eqActivity) * unit;
             float barW = EQ_BAR_W * unit;
             float barX = x + i * (EQ_BAR_W + EQ_GAP) * unit;
-            fillRounded(barX, centerY - barH / 2.0F, barW, barH, Math.min(barW, barH) / 2.0F, accent, alpha);
+            fillRounded(barX, centerY - barH / 2.0F, barW, barH, Math.min(barW, barH) / 2.0F, barColor, alpha * barAlpha);
         }
     }
 
