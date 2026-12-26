@@ -40,6 +40,7 @@ import net.minecraft.client.entity.EntityPlayerSP;
 import net.minecraft.client.gui.ScaledResolution;
 import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.util.Vec3;
 
@@ -48,6 +49,7 @@ public class KBDisplacement extends Module implements ClickListener, AttackEntit
    private final DynamicSettingList directionForceKeys;
    private final RandomizedRangeSettings pitchOffset;
    private final BooleanValue forceAttack;
+   private final BooleanValue teamCheck;
    private final BooleanValue onlyAtKillAuraTarget;
    private final DoubleValue maxHurtTime;
    public final SettingGroup hud;
@@ -76,6 +78,7 @@ public class KBDisplacement extends Module implements ClickListener, AttackEntit
       }, 0, 6);
       this.pitchOffset = new RandomizedRangeSettings(this, "PitchOffset", -5.0, 5.0, -90.0, 90.0, 2);
       this.forceAttack = new BooleanValue(this, "ForceAttack", true);
+      this.teamCheck = new BooleanValue(this, "TeamCheck", true);
       this.onlyAtKillAuraTarget = new BooleanValue(this, "OnlyAtKillAuraTarget", false);
       this.maxHurtTime = new DoubleValue(this, "MaxHurtTime", 0.0, 0.0, 4.0, 0);
       this.hud = new SettingGroup(this, "HUD", true);
@@ -283,9 +286,16 @@ public class KBDisplacement extends Module implements ClickListener, AttackEntit
       }
    }
 
+   private boolean isTeamTarget(EntityLivingBase entity) {
+      return this.teamCheck.getValue()
+         && entity instanceof EntityPlayer
+         && ClientManagers.moduleManager.teams.isTeammate(entity);
+   }
+
    private EntityLivingBase findTargetEntity() {
       if (this.onlyAtKillAuraTarget.getValue()) {
-         return CombatTargetUtil.getActiveTarget();
+         EntityLivingBase target = CombatTargetUtil.getActiveTarget();
+         return target != null && this.isTeamTarget(target) ? null : target;
       } else {
          if (!this.timeHelper.reached2(250L)) {
             return null;
@@ -294,7 +304,15 @@ public class KBDisplacement extends Module implements ClickListener, AttackEntit
             double d = 0.0;
             double d2 = 4.0;
             MovingObjectPosition hit = RayTraceUtil.rayTraceEntity(1.0F, currentRotation, d2, d);
-            return hit != null && hit.entityHit instanceof EntityLivingBase ? CombatTargetUtil.getActiveTargetOrDefault((EntityLivingBase)hit.entityHit) : null;
+            if (hit != null && hit.entityHit instanceof EntityLivingBase) {
+               EntityLivingBase target = (EntityLivingBase) hit.entityHit;
+               if (this.isTeamTarget(target)) {
+                  return null;
+               }
+               return CombatTargetUtil.getActiveTargetOrDefault(target);
+            }
+
+            return null;
          }
       }
    }

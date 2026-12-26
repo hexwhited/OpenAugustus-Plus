@@ -5,7 +5,9 @@ import baritone.api.IBaritone;
 import baritone.api.event.events.TabCompleteEvent;
 import com.google.common.collect.Lists;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import net.augustus.Augustus;
 import net.augustus.modules.Module;
 import net.augustus.modules.render.Chat;
@@ -30,6 +32,10 @@ public class GuiChat extends GuiScreen {
    private boolean waitingOnAutocomplete;
    private int autocompleteIndex;
    private List foundPlayerNames = Lists.newArrayList();
+   private List<String> clientCompletionCandidates = Lists.newArrayList();
+   private String clientCompletionBase;
+   private String lastClientCompletionText;
+   private int clientCompletionIndex;
    public GuiTextField inputField;
    private String defaultInputFieldText = "";
 
@@ -95,7 +101,122 @@ public class GuiChat extends GuiScreen {
    @Override
    public void onGuiClosed() {
       Keyboard.enableRepeatEvents(false);
+      this.resetClientCompletion();
       this.mc.ingameGUI.getChatGUI().resetScroll();
+   }
+
+   private boolean isClientCommandInput() {
+      String text = this.inputField != null ? this.inputField.getText() : null;
+      String prefix = Augustus.getInstance().getModuleManager().clientSettings.commandPrefixes.getSelectedValue();
+      return text != null && prefix != null && !prefix.isEmpty() && text.startsWith(prefix);
+   }
+
+   private void resetClientCompletion() {
+      this.clientCompletionCandidates.clear();
+      this.clientCompletionBase = null;
+      this.lastClientCompletionText = null;
+      this.clientCompletionIndex = 0;
+   }
+
+   private boolean completeClientCommand() {
+      String text = this.inputField.getText();
+      String prefix = Augustus.getInstance().getModuleManager().clientSettings.commandPrefixes.getSelectedValue();
+      if (text == null || prefix == null || prefix.isEmpty() || !text.startsWith(prefix)) {
+         return false;
+      }
+      if (this.inputField.getCursorPosition() != text.length()) {
+         return false;
+      }
+
+      if (this.clientCompletionBase != null
+         && text.equals(this.lastClientCompletionText)
+         && !this.clientCompletionCandidates.isEmpty()) {
+         this.clientCompletionIndex = (this.clientCompletionIndex + 1) % this.clientCompletionCandidates.size();
+      } else {
+         List<String> completions = Augustus.getInstance().getCommandManager().getCompletions(text);
+         if (completions.isEmpty()) {
+            this.resetClientCompletion();
+            return false;
+         }
+         this.clientCompletionCandidates = new ArrayList<>(completions);
+         this.clientCompletionIndex = 0;
+         int tokenStart = text.lastIndexOf(' ') + 1;
+         if (tokenStart < prefix.length()) {
+            tokenStart = prefix.length();
+         }
+         this.clientCompletionBase = text.substring(0, tokenStart);
+      }
+
+      String candidate = this.clientCompletionCandidates.get(this.clientCompletionIndex);
+      String completed = this.clientCompletionBase + candidate;
+      this.inputField.setText(completed);
+      this.inputField.setCursorPositionEnd();
+      this.lastClientCompletionText = completed;
+      this.waitingOnAutocomplete = false;
+      this.playerNamesFound = false;
+
+      if (this.clientCompletionCandidates.size() > 1) {
+         StringBuilder builder = new StringBuilder();
+         for (String option : this.clientCompletionCandidates) {
+            if (builder.length() > 0) {
+               builder.append(", ");
+            }
+            builder.append(option);
+         }
+         this.mc.ingameGUI.getChatGUI()
+            .printChatMessageWithOptionalDeletion(new ChatComponentText(builder.toString()), 1);
+      }
+      return true;
+   }
+
+   private void drawClientCommandPreview() {
+      if (this.inputField == null) {
+         return;
+      }
+      String text = this.inputField.getText();
+      String prefix = Augustus.getInstance().getModuleManager().clientSettings.commandPrefixes.getSelectedValue();
+      if (text == null || text.isEmpty() || prefix == null || prefix.isEmpty() || !text.startsWith(prefix)) {
+         return;
+      }
+      if (this.inputField.getCursorPosition() != text.length()) {
+         return;
+      }
+
+      List<String> completions = Augustus.getInstance().getCommandManager().getCompletions(text);
+      if (completions.isEmpty()) {
+         return;
+      }
+
+      int tokenStart = text.lastIndexOf(' ') + 1;
+      if (tokenStart < prefix.length()) {
+         tokenStart = prefix.length();
+      }
+      if (tokenStart > text.length()) {
+         return;
+      }
+      String token = text.substring(tokenStart);
+      String candidate = completions.get(0);
+      if (!candidate.toLowerCase(Locale.ROOT).startsWith(token.toLowerCase(Locale.ROOT))) {
+         return;
+      }
+      String suffix = candidate.substring(token.length());
+      if (suffix.isEmpty()) {
+         return;
+      }
+
+      int x = this.inputField.xPosition + this.fontRendererObj.getStringWidth(text);
+      int maxWidth = this.width - 2 - x;
+      if (maxWidth <= 0) {
+         return;
+      }
+      suffix = this.fontRendererObj.trimStringToWidth(suffix, maxWidth);
+      if (suffix.isEmpty()) {
+         return;
+      }
+
+      Chat chat = Augustus.getInstance().getModuleManager().chat;
+      boolean shadow = !chat.isToggled() || chat.fontShadow.getValue();
+      this.fontRendererObj.drawString(suffix, (float)x, (float)this.inputField.yPosition, 0xFF9E9E9E, shadow);
    }
 
    private void sendAutocompleteRequest(String str, String str2) {
@@ -159,6 +280,7 @@ public class GuiChat extends GuiScreen {
       this.inputField.setFocused(true);
       this.inputField.setText(this.defaultInputFieldText);
       this.inputField.setCanLoseFocus(false);
+      this.resetClientCompletion();
    }
 
    @Override
@@ -168,6 +290,7 @@ public class GuiChat extends GuiScreen {
 
    @Override
    public void setText(String str, boolean flag) {
+      this.resetClientCompletion();
       if (flag) {
          this.inputField.setText(str);
       } else {
@@ -180,6 +303,7 @@ public class GuiChat extends GuiScreen {
       drawRect(2, this.height - 14, this.width - 2, this.height - 2, -2147483648);
       Chat chat = Augustus.getInstance().getModuleManager().chat;
       this.inputField.drawTextBoxWithShadowOption(!chat.isToggled() || chat.fontShadow.getValue());
+      this.drawClientCommandPreview();
       IChatComponent chatComponent = this.mc.ingameGUI.getChatGUI().getChatComponent(Mouse.getX(), Mouse.getY());
       if (chatComponent != null && chatComponent.getChatStyle().getChatHoverEvent() != null) {
          this.handleComponentHover(chatComponent, mouseX, mouseY);
@@ -235,6 +359,7 @@ public class GuiChat extends GuiScreen {
    }
 
    public void getSentHistory(int n) {
+      this.resetClientCompletion();
       int n2 = this.sentHistoryCursor + n;
       int size = this.mc.ingameGUI.getChatGUI().getSentMessages().size();
       n2 = MathHelper.clamp_int(n2, 0, size);
@@ -260,9 +385,14 @@ public class GuiChat extends GuiScreen {
    public void keyTyped(char typedChar, int keyCode) throws IOException {
       this.waitingOnAutocomplete = false;
       if (keyCode == 15) {
-         this.autocompletePlayerNames();
+         if (this.isClientCommandInput()) {
+            this.completeClientCommand();
+         } else {
+            this.autocompletePlayerNames();
+         }
       } else {
          this.playerNamesFound = false;
+         this.resetClientCompletion();
       }
 
       if (keyCode == 1) {

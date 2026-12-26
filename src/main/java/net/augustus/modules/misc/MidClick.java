@@ -35,7 +35,7 @@ public class MidClick extends Module implements ClickListener, TickListener {
    public final BooleanValue reverse;
    public final BooleanValue simple;
    private final ActionSetting deleteAllFriends;
-   private final StringSetSetting friends2;
+   public final StringSetSetting friends2;
    public final Set savedFriendsCache;
    public boolean autoUnfriendTriggered;
    public boolean friendsLoaded;
