@@ -4,6 +4,7 @@ import net.augustus.Augustus;
 import net.augustus.ClientManagers;
 import net.augustus.clickgui.ClickGuiWindow;
 import net.augustus.clickgui.CreateConfigScreen;
+import net.augustus.clickgui.NewPanelChrome;
 import net.augustus.config.ConfigManager;
 import net.augustus.config.ModuleConfigStorage;
 import net.augustus.font.CustomFontUtil;
@@ -19,6 +20,7 @@ import net.augustus.utils.file.ClientFileUtil;
 import net.augustus.utils.file.ClientPaths;
 import net.augustus.utils.file.DirectoryWatchService;
 import net.augustus.utils.file.DirectoryWatcher;
+import net.augustus.utils.shader.RoundRectShader;
 import java.awt.Desktop;
 import java.io.File;
 import java.io.IOException;
@@ -80,6 +82,8 @@ public class ConfigSystemPanel extends ClickGuiWindow {
    private static final Comparator<File> LOCAL_ENTRY_ORDER = Comparator.<File>comparingInt(file -> file.isDirectory() ? 0 : 1)
       .thenComparing(file -> file.getName().toLowerCase());
    private static final int ROW_HEIGHT = 25;
+   private static final int NEW_LIST_TOP = 104;
+   private static final int NEW_ROW_HEIGHT = 30;
    private static final int TREE_INDENT = 22;
    private static final int MAX_FOLDER_DEPTH = 16;
    private static final float FOLDER_ANIMATION_MS = 180.0F;
@@ -211,7 +215,10 @@ public class ConfigSystemPanel extends ClickGuiWindow {
    }
 
    private String getDropTargetFolder(int mouseX, int mouseY, int columnWidth) {
-      if (mouseX < columnWidth + 3 || mouseX > columnWidth * 2 - 3 || mouseY < 90 || mouseY > this.getHeight() - this.cornerRadius) {
+      boolean newStyle = NewPanelChrome.isNewMode();
+      int top = newStyle ? NEW_LIST_TOP : 90;
+      int bottom = this.getHeight() - (newStyle ? 16 : this.cornerRadius);
+      if (mouseX < columnWidth + 6 || mouseX > columnWidth * 2 - 6 || mouseY < top || mouseY > bottom) {
          return null;
       }
 
@@ -686,8 +693,267 @@ public class ConfigSystemPanel extends ClickGuiWindow {
       return null;
    }
 
-   @Override
+   private int[] getNewActionButtonRect(int index) {
+      int width = this.getWidth();
+      int colWidth = width / 3;
+      int actionWidth = width - colWidth * 2;
+      int buttonWidth = Math.min(164, Math.max(96, actionWidth - 36));
+      int x = colWidth * 2 + (actionWidth - buttonWidth) / 2;
+      int deleteY = this.getHeight() - 46;
+      int spacing = Math.max(28, Math.min(40, (deleteY - 8 - NEW_LIST_TOP) / 5));
+      int buttonHeight = Math.min(32, spacing - 2);
+      int y = index < 5 ? NEW_LIST_TOP + index * spacing : deleteY;
+      return new int[]{x, y, buttonWidth, buttonHeight};
+   }
+
+   private void drawNewWindowBody(int mouseX, int mouseY) {
+      int width = this.getWidth();
+      int height = this.getHeight();
+      int colWidth = width / 3;
+      int listBottom = height - 16;
+      RoundRectShader shader = RoundRectShader.getInstance();
+      shader.drawRoundedRect2((float)(colWidth - 0.5F), 52.0F, 1.0F, (float)(height - 62), 0.0F, NewPanelChrome.LINE);
+      shader.drawRoundedRect2((float)(colWidth * 2 - 0.5F), 52.0F, 1.0F, (float)(height - 62), 0.0F, NewPanelChrome.LINE);
+      CustomFontUtil headerFont = FontManager.rubikGuiBold;
+      headerFont.drawString("Online Configs", 22, 66, NewPanelChrome.TEXT_DIM);
+      headerFont.drawString("My Configs", colWidth + 22, 66, NewPanelChrome.TEXT_DIM);
+      headerFont.drawString("Actions", colWidth * 2 + 22, 66, NewPanelChrome.TEXT_DIM);
+      CustomFontUtil small = FontManager.rubikGuiSmall;
+      String onlineCount = String.valueOf(this.onlineConfigs.size());
+      String localCount = String.valueOf(this.userConfigs.size());
+      small.drawString(onlineCount, colWidth - 24 - (int)small.getStringWidth(onlineCount), 69, NewPanelChrome.MUTED);
+      small.drawString(localCount, colWidth * 2 - 24 - (int)small.getStringWidth(localCount), 69, NewPanelChrome.MUTED);
+      shader.drawRoundedRect2(16.0F, 94.0F, (float)(width - 32), 1.0F, 0.0F, NewPanelChrome.LINE);
+      this.drawNewOnlineList(colWidth, mouseX, mouseY, NEW_LIST_TOP, listBottom);
+      this.drawNewLocalTree(colWidth, mouseX, mouseY, NEW_LIST_TOP, listBottom);
+      this.drawNewActionButtons(colWidth, mouseX, mouseY);
+      this.renderNewDragOverlay(colWidth, mouseX, mouseY);
+   }
+
+   private void drawNewOnlineList(int columnWidth, int mouseX, int mouseY, int listTop, int listBottom) {
+      int viewHeight = listBottom - listTop;
+      int contentHeight = this.onlineConfigs.size() * NEW_ROW_HEIGHT;
+      this.onlineConfigsScrollBar.drawVerticalBar(columnWidth - 12, listTop, columnWidth - 4, listBottom, listTop - this.onlineConfigsScrollOffset, contentHeight, 0xFF5C5A5A);
+      this.onlineConfigsScrollOffset = this.onlineConfigsScrollBar
+         .updateScrollOffset(contentHeight, listTop, listBottom, this.onlineConfigsScrollOffset, 0, listTop, columnWidth - 12, viewHeight, mouseX, mouseY);
+      GL11.glEnable(GL11.GL_SCISSOR_TEST);
+      RenderUtil.scissorRectScaled(
+         (float)(this.getX() + 8), (float)(this.getY() + listTop), (float)(this.getX() + columnWidth - 16), (float)(this.getY() + listBottom), 1.0
+      );
+      CustomFontUtil body = FontManager.rubikGuiBody;
+      RoundRectShader shader = RoundRectShader.getInstance();
+      int rowWidth = columnWidth - 24;
+
+      for (int i = 0; i < this.onlineConfigs.size(); i++) {
+         AbstractConfigListItem item = this.onlineConfigs.get(i);
+         int rowTop = listTop + this.onlineConfigsScrollOffset + i * NEW_ROW_HEIGHT;
+         if (rowTop + NEW_ROW_HEIGHT >= listTop && rowTop <= listBottom) {
+            item.prepareItem(24, rowTop, rowWidth - 16, NEW_ROW_HEIGHT, mouseX, mouseY, body);
+            boolean selected = item.getConfigName().equals(this.selectedOnlineConfigName);
+            boolean hovered = NewPanelChrome.inside(8, rowTop, 8 + rowWidth, rowTop + NEW_ROW_HEIGHT, mouseX, mouseY);
+            float hover = NewPanelChrome.animate("cfgOnlineHover#" + i + "#" + item.getConfigName(), hovered && !selected ? 1.0F : 0.0F, 18.0F);
+            if (selected) {
+               shader.drawRoundedRect2(8.0F, (float)rowTop, (float)rowWidth, (float)NEW_ROW_HEIGHT, 7.0F, NewPanelChrome.ROW_SELECTED);
+               shader.drawRoundedRect2(9.0F, (float)(rowTop + 6), 3.0F, 18.0F, 1.5F, NewPanelChrome.ACCENT);
+            } else if (hover > 0.01F) {
+               shader.drawRoundedRect2(8.0F, (float)rowTop, (float)rowWidth, (float)NEW_ROW_HEIGHT, 7.0F, NewPanelChrome.withAlpha(0x16FFFFFF, hover));
+            }
+
+            int color = selected ? 0xFFFFFFFF : NewPanelChrome.mixColor(NewPanelChrome.TEXT_DIM, 0xFFFFFFFF, hover);
+            body.drawString(item.getDisplayName(), 24, rowTop + (NEW_ROW_HEIGHT - (int)body.getFontHeight()) / 2 + 1, color);
+         }
+      }
+
+      if (this.onlineConfigs.isEmpty()) {
+         FontManager.rubikGuiSmall.drawString("No online configs", 24, listTop + 8, NewPanelChrome.MUTED);
+      }
+
+      RenderUtil.scissorRectScaled(
+         (float)(this.getX() + 8), (float)(this.getY() + listTop), (float)(this.getX() + columnWidth - 16), (float)(this.getY() + listBottom), 1.0
+      );
+      GL11.glDisable(GL11.GL_SCISSOR_TEST);
+   }
+
+   private void drawNewLocalTree(int columnWidth, int mouseX, int mouseY, int listTop, int listBottom) {
+      float columnTop = (float)listTop;
+      float columnBottom = (float)listBottom;
+      int columnLeft = columnWidth + 10;
+      int columnRight = columnWidth * 2 - 10;
+      List<AbstractConfigListItem> items = new ArrayList<>(this.userConfigs);
+      this.updateFolderAnimations(items);
+      Map<String, Float> contentHeights = new HashMap<>();
+
+      for (int i = items.size() - 1; i >= 0; i--) {
+         AbstractConfigListItem item = items.get(i);
+         float height = (float)NEW_ROW_HEIGHT;
+         if (item instanceof FolderListItem) {
+            String path = ((FolderListItem)item).getFolderPath();
+            height += this.getFolderOpenFactor(path) * contentHeights.getOrDefault(path, 0.0F);
+         }
+
+         contentHeights.merge(item.getParentFolder(), height, Float::sum);
+      }
+
+      List<VisibleRow> rows = new ArrayList<>();
+      Deque<FolderBlock> blocks = new ArrayDeque<>();
+      float startY = columnTop + (float)this.userConfigsScrollOffset;
+      float y = startY;
+      CustomFontUtil body = FontManager.rubikGuiBody;
+      RoundRectShader shader = RoundRectShader.getInstance();
+      int rowWidth = columnRight - columnLeft;
+      int fontHeight = (int)body.getFontHeight();
+      GL11.glEnable(GL11.GL_SCISSOR_TEST);
+
+      for (AbstractConfigListItem item : items) {
+         while (!blocks.isEmpty() && blocks.peek().depth >= item.getDepth()) {
+            y = blocks.pop().end;
+         }
+
+         float clipBottom = blocks.isEmpty() ? columnBottom : blocks.peek().clipBottom;
+         float visibleTop = Math.max(y, columnTop);
+         float visibleBottom = Math.min(y + (float)NEW_ROW_HEIGHT, clipBottom);
+         if (visibleBottom > visibleTop && y + NEW_ROW_HEIGHT >= columnTop && y <= columnBottom) {
+            RenderUtil.scissorRectScaled(
+               (float)(this.getX() + columnLeft), (float)this.getY() + visibleTop, (float)(this.getX() + columnRight), (float)this.getY() + visibleBottom, 1.0
+            );
+            int depth = item.getDepth();
+            int chevronX = columnLeft + 11 + depth * 20;
+            int textX = chevronX + 14;
+            item.prepareItem(textX, (int)y, columnRight - textX, NEW_ROW_HEIGHT, mouseX, mouseY, body);
+            boolean selected = item.getSelectionKey().equals(this.selectedConfigName);
+            boolean hovered = NewPanelChrome.inside(columnLeft, (int)y, columnRight, (int)y + NEW_ROW_HEIGHT, mouseX, mouseY);
+            float hover = NewPanelChrome.animate("cfgLocalHover#" + item.getSelectionKey() + "#" + System.identityHashCode(item), hovered && !selected ? 1.0F : 0.0F, 18.0F);
+            if (selected) {
+               shader.drawRoundedRect2((float)columnLeft, (float)((int)y + 1), (float)rowWidth, 28.0F, 7.0F, NewPanelChrome.ROW_SELECTED);
+               shader.drawRoundedRect2((float)(columnLeft + 1), (float)((int)y + 6), 3.0F, 18.0F, 1.5F, NewPanelChrome.ACCENT);
+            } else if (hover > 0.01F) {
+               shader.drawRoundedRect2((float)columnLeft, (float)((int)y + 1), (float)rowWidth, 28.0F, 7.0F, NewPanelChrome.withAlpha(0x16FFFFFF, hover));
+            }
+
+            int textY = (int)y + (NEW_ROW_HEIGHT - fontHeight) / 2 + 1;
+            if (item instanceof FolderListItem) {
+               String path = ((FolderListItem)item).getFolderPath();
+               float factor = this.getFolderOpenFactor(path);
+               int arrowColor = selected ? 0xFFFFFFFF : NewPanelChrome.mixColor(NewPanelChrome.GOLD, 0xFFEFC572, hover);
+               GL11.glPushMatrix();
+               GL11.glTranslatef((float)chevronX, (float)((int)y + NEW_ROW_HEIGHT / 2), 0.0F);
+               GL11.glRotatef(90.0F * factor, 0.0F, 0.0F, 1.0F);
+               RenderUtil.drawLine2(-2, -3, 2, 0, 1.4F, arrowColor);
+               RenderUtil.drawLine2(2, 0, -2, 3, 1.4F, arrowColor);
+               GL11.glPopMatrix();
+               body.drawString(item.getConfigName(), textX, textY, selected ? 0xFFFFFFFF : NewPanelChrome.mixColor(NewPanelChrome.GOLD, 0xFFEFC572, hover));
+            } else {
+               body.drawString(item.getDisplayName(), textX, textY, selected ? 0xFFFFFFFF : NewPanelChrome.mixColor(NewPanelChrome.TEXT_DIM, 0xFFFFFFFF, hover));
+            }
+
+            rows.add(new VisibleRow(item, visibleTop, visibleBottom));
+         }
+
+         y += (float)NEW_ROW_HEIGHT;
+         if (item instanceof FolderListItem) {
+            String path = ((FolderListItem)item).getFolderPath();
+            float end = y + this.getFolderOpenFactor(path) * contentHeights.getOrDefault(path, 0.0F);
+            blocks.push(new FolderBlock(item.getDepth(), end, Math.min(clipBottom, end)));
+         }
+      }
+
+      while (!blocks.isEmpty()) {
+         y = blocks.pop().end;
+      }
+
+      this.visibleLocalRows = rows;
+      int renderedHeight = (int)(y - startY);
+      RenderUtil.scissorRectScaled((float)(this.getX() + columnLeft), (float)this.getY() + columnTop, (float)(this.getX() + columnRight), (float)this.getY() + columnBottom, 1.0);
+      GL11.glDisable(GL11.GL_SCISSOR_TEST);
+      this.userConfigsScrollBar.drawVerticalBar(columnWidth * 2 - 12, listTop, columnWidth * 2 - 4, listBottom, listTop - this.userConfigsScrollOffset, renderedHeight, 0xFF5C5A5A);
+      this.userConfigsScrollOffset = this.userConfigsScrollBar
+         .updateScrollOffset(renderedHeight, listTop, listBottom, this.userConfigsScrollOffset, columnWidth, listTop, columnWidth, listBottom - listTop, mouseX, mouseY);
+      if (this.userConfigs.isEmpty()) {
+         FontManager.rubikGuiSmall.drawString("No local configs", columnWidth + 22, listTop + 8, NewPanelChrome.MUTED);
+      }
+   }
+
+   private void drawNewActionButtons(int columnWidth, int mouseX, int mouseY) {
+      String[] labels = new String[]{"Create", "Load", "Save", "Folder", "Refresh", "Delete"};
+      AbstractConfigListItem selectedConfig = this.getSelectedConfig();
+      AbstractConfigListItem selectedOnline = this.getSelectedOnlineConfig();
+      boolean loadEnabled = selectedConfig != null || selectedOnline != null;
+      boolean saveEnabled = selectedConfig != null && !selectedConfig.isFolder();
+      boolean deleteEnabled = selectedConfig != null;
+      RoundRectShader shader = RoundRectShader.getInstance();
+      CustomFontUtil body = FontManager.rubikGuiBody;
+
+      for (int i = 0; i < labels.length; i++) {
+         int[] rect = this.getNewActionButtonRect(i);
+         int x = rect[0];
+         int y = rect[1];
+         int w = rect[2];
+         int h = rect[3];
+         boolean hovered = NewPanelChrome.inside(x, y, x + w, y + h, mouseX, mouseY);
+         boolean enabled = i == 0 || i == 3 || i == 4 || i == 1 && loadEnabled || i == 2 && saveEnabled || i == 5 && deleteEnabled;
+         float hover = NewPanelChrome.animate("cfgActionHover#" + i, hovered && enabled ? 1.0F : 0.0F, 18.0F);
+         int fill;
+         int textColor;
+         if (i == 0) {
+            fill = NewPanelChrome.mixColor(NewPanelChrome.ACCENT, 0xFF58B4EC, hover);
+            textColor = 0xFFFFFFFF;
+         } else if (i == 5) {
+            fill = NewPanelChrome.mixColor(0xFF2C2929, 0xFF442B2B, hover);
+            textColor = enabled ? NewPanelChrome.mixColor(0xFFD98B8B, 0xFFFFB0B0, hover) : NewPanelChrome.withAlpha(0xFFD98B8B, 0.45F);
+         } else {
+            fill = NewPanelChrome.mixColor(0xFF2C2B2B, 0xFF3B3A3A, hover);
+            textColor = enabled ? NewPanelChrome.mixColor(NewPanelChrome.TEXT_DIM, 0xFFFFFFFF, hover) : NewPanelChrome.MUTED;
+         }
+
+         shader.drawRoundedRect2((float)x, (float)y, (float)w, (float)h, 8.0F, fill);
+         if (i == 0) {
+            shader.drawRoundedRect2((float)x, (float)y, (float)w, (float)h, 8.0F, NewPanelChrome.withAlpha(0xFFFFFFFF, hover * 0.10F));
+         } else {
+            shader.drawRoundedOutline2((float)x + 0.5F, (float)y + 0.5F, (float)w - 1.0F, (float)h - 1.0F, 7.5F, 1.0F, NewPanelChrome.withAlpha(0x1FFFFFFF, 0.65F + 0.35F * hover));
+         }
+
+         body.drawString(labels[i], x + (w - (int)body.getStringWidth(labels[i])) / 2, y + (h - (int)body.getFontHeight()) / 2 + 1, textColor);
+      }
+   }
+
+   private void renderNewDragOverlay(int columnWidth, int mouseX, int mouseY) {
+      AbstractConfigListItem item = this.draggingEntry ? this.findLocalEntry(this.dragCandidateKey) : null;
+      if (item == null) {
+         return;
+      }
+
+      String target = this.getDropTargetFolder(mouseX, mouseY, columnWidth);
+      if (canMoveInto(item, target)) {
+         RoundRectShader shader = RoundRectShader.getInstance();
+         if (target.isEmpty()) {
+            shader.drawRoundedRect2((float)(columnWidth + 8), (float)NEW_LIST_TOP, (float)(columnWidth - 16), (float)(this.getHeight() - 16 - NEW_LIST_TOP), 8.0F, 0x202F90D5);
+            shader.drawRoundedOutline2((float)(columnWidth + 8), (float)NEW_LIST_TOP, (float)(columnWidth - 16), (float)(this.getHeight() - 16 - NEW_LIST_TOP), 8.0F, 1.0F, 0x803F9AD4);
+         } else {
+            for (VisibleRow row : this.visibleLocalRows) {
+               if (row.item instanceof FolderListItem && ((FolderListItem)row.item).getFolderPath().equals(target)) {
+                  shader.drawRoundedRect2((float)(columnWidth + 10), row.top + 1.0F, (float)(columnWidth - 20), 28.0F, 7.0F, 0x402F90D5);
+                  shader.drawRoundedOutline2((float)(columnWidth + 10), row.top + 1.0F, (float)(columnWidth - 20), 28.0F, 7.0F, 1.0F, 0x903F9AD4);
+               }
+            }
+         }
+      }
+
+      String name = item instanceof FolderListItem ? item.getConfigName() : item.getDisplayName();
+      CustomFontUtil body = FontManager.rubikGuiBody;
+      int pillWidth = Math.max(90, (int)body.getStringWidth(name) + 28);
+      int pillX = mouseX + 12;
+      int pillY = mouseY - 8;
+      RoundRectShader.getInstance().drawRoundedRect2((float)pillX, (float)pillY, (float)pillWidth, 28.0F, 7.0F, 0xF2282727);
+      RoundRectShader.getInstance().drawRoundedOutline2((float)pillX + 0.5F, (float)pillY + 0.5F, (float)pillWidth - 1.0F, 27.0F, 6.5F, 1.0F, 0x803F9AD4);
+      body.drawString(name, pillX + 14, pillY + (28 - (int)body.getFontHeight()) / 2 + 1, 0xFFFFFFFF);
+   }
+
    public void drawWindow(int n, int n2, float f) {
+      if (NewPanelChrome.isNewMode()) {
+         NewPanelChrome.render(this, n, n2, "Configs", (mouseX, mouseY) -> this.drawNewWindowBody(mouseX, mouseY));
+         return;
+      }
+
       super.drawWindow(n, n2, f);
       if (this.isRendered()) {
          ScaledResolution sr = new ScaledResolution(mc);
@@ -925,8 +1191,125 @@ public class ConfigSystemPanel extends ClickGuiWindow {
       }
    }
 
+   private void handleNewMouseClicked(int mouseX, int mouseY, int mouseButton) {
+      int width = this.getWidth();
+      int columnWidth = width / 3;
+      int listTop = NEW_LIST_TOP;
+      int listBottom = this.getHeight() - 16;
+      AbstractConfigListItem selectedConfig = this.getSelectedConfig();
+      AbstractConfigListItem selectedOnlineConfig = this.getSelectedOnlineConfig();
+
+      for (int i = 0; i < 6; i++) {
+         int[] rect = this.getNewActionButtonRect(i);
+         if (!NewPanelChrome.inside(rect[0], rect[1], rect[0] + rect[2], rect[1] + rect[3], mouseX, mouseY)) {
+            continue;
+         }
+
+         if (i == 0) {
+            if (Augustus.getInstance().isConfigEditingEnabled()) {
+               ClientSounds.playSound(ClientSounds.AUGUSTUS_TEXTURE);
+               mc.displayGuiScreen(new CreateConfigScreen(Augustus.getInstance().getClickGui(), this));
+            }
+         } else if (i == 1) {
+            if (selectedConfig != null) {
+               selectedConfig.loadConfig();
+            } else if (selectedOnlineConfig != null) {
+               selectedOnlineConfig.loadConfig();
+            }
+         } else if (i == 2) {
+            if (Augustus.getInstance().isConfigEditingEnabled() && selectedConfig != null && !selectedConfig.isFolder()) {
+               String configName = selectedConfig.getConfigName();
+               ModuleConfigStorage storage = Augustus.getInstance().getConfigManager().moduleConfigStorage;
+               boolean editable = selectedConfig.isEditable();
+               String parentFolder = selectedConfig.getParentFolder();
+               storage.saveConfig(configName, getFolderSubDirectory(parentFolder), editable);
+               this.loadLocalConfigEntry(new File(getFolderDirectory(parentFolder), configName + ".json"));
+            }
+         } else if (i == 3) {
+            ClientSounds.playSound(ClientSounds.AUGUSTUS_TEXTURE);
+
+            try {
+               Desktop.getDesktop().open(this.getTargetDirectory().getAbsoluteFile());
+            } catch (Exception e) {
+               notifyConfigStatus("Error opening folder", NotificationLevel.ERROR);
+            }
+         } else if (i == 4) {
+            this.downloadOnlineConfigs();
+            ClientSounds.playSound(ClientSounds.AUGUSTUS_TEXTURE);
+         } else if (i == 5 && selectedConfig != null) {
+            String configName = selectedConfig.getConfigName();
+            String selectionKey = selectedConfig.getSelectionKey();
+            boolean isFolder = selectedConfig.isFolder();
+            File target = new File(getFolderDirectory(selectedConfig.getParentFolder()), isFolder ? configName : configName + ".json");
+            if (this.refreshFuture == null || this.refreshFuture.isDone()) {
+               this.refreshFuture = CompletableFuture.runAsync(() -> {
+                  ClientFileUtil.moveToTrashOrDelete(target);
+                  if (selectionKey.equals(this.selectedConfigName)) {
+                     this.selectedConfigName = null;
+                  }
+
+                  PacketThreadUtil.runOnMainThreadImmediate(this::scanLocalConfigDirectory);
+               });
+               ClientSounds.playSound(ClientSounds.AUGUSTUS_TEXTURE2);
+               notifyConfigStatus((isFolder ? "Folder" : "Config") + " moved to trash bin: §c" + configName, NotificationLevel.ERROR);
+            }
+         }
+
+         return;
+      }
+
+      if (mouseButton == 0) {
+         this.dragCandidateKey = null;
+         this.draggingEntry = false;
+      }
+
+      if (mouseX >= columnWidth + 6 && mouseX < columnWidth * 2 - 6 && mouseY >= listTop && mouseY < listBottom) {
+         for (VisibleRow row : this.visibleLocalRows) {
+            if ((float)mouseY >= row.top && (float)mouseY < row.bottom) {
+               AbstractConfigListItem item = row.item;
+               if (mouseButton == 0) {
+                  this.selectedConfigName = item.getSelectionKey();
+                  this.selectedOnlineConfigName = null;
+                  this.dragCandidateKey = item.getSelectionKey();
+                  this.dragStartX = mouseX;
+                  this.dragStartY = mouseY;
+                  this.draggingEntry = false;
+                  if (!item.isFolder()) {
+                     try {
+                        item.mouseClicked(item.getX() + 1, item.getY() + 1, mouseButton);
+                     } catch (IOException e) {
+                        notifyConfigStatus("Error loading config", NotificationLevel.ERROR);
+                     }
+                  }
+               }
+
+               break;
+            }
+         }
+      }
+
+      if (mouseButton == 0 && mouseX >= 8 && mouseX < columnWidth - 16 && mouseY >= listTop && mouseY < listBottom) {
+         int index = (int)Math.floor((double)(mouseY - listTop - this.onlineConfigsScrollOffset) / (double)NEW_ROW_HEIGHT);
+         if (index >= 0 && index < this.onlineConfigs.size()) {
+            AbstractConfigListItem onlineConfig = this.onlineConfigs.get(index);
+            this.selectedOnlineConfigName = onlineConfig.getConfigName();
+            this.selectedConfigName = null;
+            this.copyOnlineConfigToLocal(onlineConfig);
+         }
+      }
+   }
+
    @Override
    public void mouseClicked(int mouseX, int mouseY, int mouseButton) throws IOException {
+      if (NewPanelChrome.isNewMode()) {
+         int[] local = NewPanelChrome.mouseClicked(this, mouseX, mouseY, mouseButton);
+         if (this.isVisible() && local != null) {
+            this.handleNewMouseClicked(local[0], local[1], mouseButton);
+         }
+
+         return;
+      }
+
       if (this.isVisible()) {
          int n = this.getWidth() / 3;
          super.mouseClicked(mouseX, mouseY, mouseButton);

@@ -269,14 +269,55 @@ public class SearchField {
       boolean hovered,
       String counter
    ) {
+      this.drawInternal(x, y, width, height, originX, originY, font, textColor, placeholder, hovered, counter, PADDING, true);
+   }
+
+   /**
+    * Compact variant for the New ClickGui title bar. Leaves room for a leading search icon and does
+    * not paint the legacy underline.
+    */
+   public void drawNew(
+      int x,
+      int y,
+      int width,
+      int height,
+      int originX,
+      int originY,
+      CustomFontUtil font,
+      int textColor,
+      String placeholder,
+      boolean hovered,
+      String counter,
+      int paddingLeft
+   ) {
+      this.drawInternal(x, y, width, height, originX, originY, font, textColor, placeholder, hovered, counter, paddingLeft, false);
+   }
+
+   private void drawInternal(
+      int x,
+      int y,
+      int width,
+      int height,
+      int originX,
+      int originY,
+      CustomFontUtil font,
+      int textColor,
+      String placeholder,
+      boolean hovered,
+      String counter,
+      int paddingLeft,
+      boolean underline
+   ) {
       int dimColor = ColorUtil.applyAlphaMask(textColor, 95);
-      RenderUtil.drawRect(
-         (double)x, (double)(y + height - 2), (double)(x + width), (double)(y + height - 1), this.focused || hovered ? textColor : dimColor
-      );
+      if (underline) {
+         RenderUtil.drawRect(
+            (double)x, (double)(y + height - 2), (double)(x + width), (double)(y + height - 1), this.focused || hovered ? textColor : dimColor
+         );
+      }
 
       boolean hasCounter = counter != null && !counter.isEmpty();
       int rightPadding = hasCounter ? 52 : 12;
-      int textArea = Math.max(12, width - PADDING - rightPadding);
+      int textArea = Math.max(12, width - paddingLeft - rightPadding);
       double caretPixel = font.getStringWidth(this.text.substring(0, Math.max(0, Math.min(this.caret, this.text.length()))));
       double targetScroll = this.scrollX;
       if (caretPixel - targetScroll > (double)textArea) {
@@ -293,14 +334,14 @@ public class SearchField {
          this.scrollX = (float)targetScroll;
       }
 
-      double textX = (double)(x + PADDING - Math.round(this.scrollX));
+      double textX = (double)(x + paddingLeft - Math.round(this.scrollX));
       // Keep the baseline on whole pixels: a half pixel offset samples the glyph atlas between rows
       // and leaves a row of faint specks under the text.
       int textHeight = (int)font.getFontHeight();
       double textY = (double)(y + (height - textHeight) / 2 + 1);
       GL11.glEnable(GL11.GL_SCISSOR_TEST);
       RenderUtil.scissorRectScaled(
-         (float)(originX + x),
+         (float)(originX + x + paddingLeft),
          (float)(originY + y),
          (float)(originX + x + width - rightPadding + 3),
          (float)(originY + y + height),

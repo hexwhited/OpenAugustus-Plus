@@ -26,6 +26,7 @@ import net.minecraft.client.gui.inventory.GuiContainer;
 
 public class ClickGui extends Module implements DownloadTerrainListener, TickListener {
    public final StringValue style;
+   public final StringValue mode;
    public final StringValue sorting;
    public final StringValue language;
    public final BooleanValue openInInventory;
@@ -54,6 +55,7 @@ public class ClickGui extends Module implements DownloadTerrainListener, TickLis
    public ClickGui() {
        super("ClickGui", "KlickbareGrafischeBenutzeroberfläche", Color.BLACK, Categorys.RENDER);
       this.style = new StringValue(this, "Style", "Modern", new String[]{"Modern", "Classic"});
+      this.mode = new StringValue(this, "Mode", "Old", new String[]{"Old", "New"});
       StringValue booleansSetting = new StringValue(this, "Sorting", "Alphabet", new String[]{"Random", "Length", "Alphabet"});
       SettingChangeListener listener = () -> this.sortCategoryModules();
       this.sorting = (StringValue)booleansSetting.withChangeListener(listener);
@@ -125,6 +127,10 @@ public class ClickGui extends Module implements DownloadTerrainListener, TickLis
 
    public boolean isClassicStyle() {
       return this.style.getSelectedValue().equals("Classic");
+   }
+
+   public boolean isNewGuiMode() {
+      return this.mode != null && this.mode.getSelectedValue().equals("New");
    }
 
    @Override

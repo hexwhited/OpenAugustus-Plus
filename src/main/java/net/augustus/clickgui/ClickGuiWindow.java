@@ -19,13 +19,14 @@ import java.awt.Color;
 import java.io.IOException;
 import net.augustus.modules.AbstractFeature;
 import net.augustus.modules.render.ClickGui;
+import net.augustus.render.WindowFadeRenderer;
 import net.augustus.utils.interfaces.MC;
 import net.minecraft.client.gui.ScaledResolution;
 import org.lwjgl.opengl.GL11;
 
 public class ClickGuiWindow extends AbstractFeature implements MC {
-   private int dragStartMouseY;
-   private boolean mouseDragging;
+   protected int dragStartMouseY;
+   protected boolean mouseDragging;
    private final int defaultWidth;
    private CustomFontUtil titleFont;
    private String title;
@@ -39,14 +40,14 @@ public class ClickGuiWindow extends AbstractFeature implements MC {
    private int lastMouseX;
    private final IntegerProperty x;
    private final IntegerProperty windowWidth;
-   private int dragStartMouseX;
+   protected int dragStartMouseX;
    public boolean closed;
    private final int defaultHeight;
-   private boolean resizing;
-   private int dragStartWindowX;
-   private boolean draggingTitleBar;
+   protected boolean resizing;
+   protected int dragStartWindowX;
+   protected boolean draggingTitleBar;
    private final IntegerProperty windowY;
-   private int dragStartWindowY;
+   protected int dragStartWindowY;
    private final IntegerProperty y;
    public int cornerRadius;
    private float openProgress;
@@ -142,6 +143,10 @@ public class ClickGuiWindow extends AbstractFeature implements MC {
 
    public boolean isAnimating() {
       return this.openProgress < 1.0F;
+   }
+
+   public float getOpenProgress() {
+      return this.openProgress;
    }
 
    public float getFadeAlpha() {
@@ -250,9 +255,11 @@ public class ClickGuiWindow extends AbstractFeature implements MC {
          // with the window instead of staying at full strength during the close animation.
          float fadeAlpha = this.getFadeAlpha();
          boolean fadeVisible = fadeAlpha > 0.0F;
-         BlurShadowManager.enableOneShotPass(fadeVisible && clickGui.clickGui.isBlurActive(), fadeVisible && clickGui.clickGui.isShadowActive());
          int colorInt = clickGui.backgroundColor.getColorInt((byte)0);
-         BlurShadowManager.submitRenderTask(false, shaderRenderPass -> this.renderBackgroundPass(colorInt, clickGui, shaderRenderPass, fadeAlpha));
+         if (!WindowFadeRenderer.isCapturingSnapshot()) {
+            BlurShadowManager.enableOneShotPass(fadeVisible && clickGui.clickGui.isBlurActive(), fadeVisible && clickGui.clickGui.isShadowActive());
+            BlurShadowManager.submitRenderTask(false, shaderRenderPass -> this.renderBackgroundPass(colorInt, clickGui, shaderRenderPass, fadeAlpha));
+         }
          int colorInt2 = clickGui.headerColor.getColorInt((byte)0);
          if (!this.isFullScreen() && clickGui.backgroundColor.getAlpha() > 0) {
             RenderUtil.drawResizeCornerTriangle((float)(this.getWidth() - 20), (float)(this.getHeight() - 20), (float)this.getWidth(), (float)this.getHeight(), radius, (byte)1, ColorUtil.applyAlphaMask(colorInt2, 80));
@@ -377,7 +384,7 @@ public class ClickGuiWindow extends AbstractFeature implements MC {
       return (Integer)this.x.getValue();
    }
 
-   private void saveWindowedLayout() {
+   protected void saveWindowedLayout() {
       if (!this.isFullScreen()) {
          this.setWindowWidth(this.getWidth());
          this.setWindowHeight(this.getHeight());
@@ -399,7 +406,28 @@ public class ClickGuiWindow extends AbstractFeature implements MC {
       return n5 >= n && n6 >= n2 && n5 < n + n3 && n6 < n2 + n4 && this.isVisible();
    }
 
-   private void renderBackgroundPass(int color, ClickGui clickGui, ShaderRenderPass pass, float alphaScale) {
+   /**
+    * Replays only the blurred/shadowed window background for a cached closing snapshot frame.
+    * The foreground itself comes from the snapshot texture, so expanded rows are not redrawn.
+    */
+   public void queueBackgroundEffects(float fadeAlpha) {
+      if (fadeAlpha <= 0.0F || WindowFadeRenderer.isCapturingSnapshot()) {
+         return;
+      }
+
+      ScaledResolution sr = new ScaledResolution(mc);
+      float scale = (float)sr.getScaleFactor();
+      ClickGui clickGui = ClientManagers.moduleManager.clickGui;
+      GL11.glPushMatrix();
+      GL11.glScaled(1.0 / (double)scale, 1.0 / (double)scale, 1.0);
+      GL11.glTranslatef((float)this.getX(), (float)this.getY(), 0.0F);
+      BlurShadowManager.enableOneShotPass(clickGui.clickGui.isBlurActive(), clickGui.clickGui.isShadowActive());
+      int colorInt = clickGui.backgroundColor.getColorInt((byte)0);
+      BlurShadowManager.submitRenderTask(false, shaderRenderPass -> this.renderBackgroundPass(colorInt, clickGui, shaderRenderPass, fadeAlpha));
+      GL11.glPopMatrix();
+   }
+
+   protected void renderBackgroundPass(int color, ClickGui clickGui, ShaderRenderPass pass, float alphaScale) {
       int passColor = pass == ShaderRenderPass.SHADOW ? clickGui.clickGui.resolveShadowColor(ColorUtil.resolvePassColor(pass, color)) : color;
       // The shadow shader derives its opacity from the mask alpha, so scaling the alpha of the
       // submitted mask makes the shadow fade along with the open/close animation.
@@ -603,7 +631,7 @@ public class ClickGuiWindow extends AbstractFeature implements MC {
       this.openWindow();
    }
 
-   public void mouseReleased(int mouseX, int mouseY, int state) {
+   protected void releaseWindowDrag() {
       boolean layoutChanged = this.draggingTitleBar && this.mouseDragging || this.resizing;
       this.mouseDragging = false;
       this.draggingTitleBar = false;
@@ -616,6 +644,10 @@ public class ClickGuiWindow extends AbstractFeature implements MC {
       if (layoutChanged) {
          saveLayout(false);
       }
+   }
+
+   public void mouseReleased(int mouseX, int mouseY, int state) {
+      this.releaseWindowDrag();
    }
 
    public void openWindow() {
