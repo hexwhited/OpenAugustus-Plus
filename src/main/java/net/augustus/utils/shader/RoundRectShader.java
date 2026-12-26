@@ -6,14 +6,73 @@ import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.renderer.WorldRenderer;
 import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
+import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL13;
 
 public class RoundRectShader {
    private boolean wasBlendEnabled;
    private boolean wasTexture2DEnabled;
    private final ShaderProgram shaderProgram;
    private final ShaderProgram buttonProgram;
+   private final ShaderProgram batchProgram;
+   private boolean batchActive;
    private boolean wasAlphaEnabled;
    private static RoundRectShader instance;
+
+   public void beginRoundedRectBatch(float radius) {
+      if (this.batchActive) {
+         return;
+      }
+
+      this.pushGlState();
+      this.batchProgram.bind();
+      this.batchProgram.setUniform1f("radius", radius);
+      this.batchActive = true;
+      GL11.glBegin(GL11.GL_QUADS);
+   }
+
+   public void queueRoundedRect(float x, float y, float width, float height, int color) {
+      if (!this.batchActive) {
+         this.drawRoundedRect2(x, y, width, height, 6.0F, color);
+         return;
+      }
+
+      float a = (float)(color >> 24 & 0xFF) / 255.0F;
+      float r = (float)(color >> 16 & 0xFF) / 255.0F;
+      float g = (float)(color >> 8 & 0xFF) / 255.0F;
+      float b = (float)(color & 0xFF) / 255.0F;
+      if (a == 0.0F && color != 0) {
+         a = 1.0F;
+      }
+
+      GL11.glColor4f(r, g, b, a);
+      this.batchVertex(x, y, 0.0F, 0.0F, width, height);
+      this.batchVertex(x + width, y, width, 0.0F, width, height);
+      this.batchVertex(x + width, y + height, width, height, width, height);
+      this.batchVertex(x, y + height, 0.0F, height, width, height);
+   }
+
+   private void batchVertex(float x, float y, float localX, float localY, float width, float height) {
+      GL13.glMultiTexCoord2f(GL13.GL_TEXTURE0, localX, localY);
+      GL13.glMultiTexCoord2f(GL13.GL_TEXTURE1, width, height);
+      GL11.glVertex2f(x, y);
+   }
+
+   public void endRoundedRectBatch() {
+      if (!this.batchActive) {
+         return;
+      }
+
+      GL11.glEnd();
+      this.batchProgram.unbind();
+      this.popGlState();
+      GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+      this.batchActive = false;
+   }
+
+   public boolean isBatchActive() {
+      return this.batchActive;
+   }
 
    public void drawRoundedRect2(float f, float f2, float f3, float f4, float f5, int n) {
       this.pushGlState();
@@ -182,6 +241,7 @@ public class RoundRectShader {
       try {
          this.shaderProgram = new ShaderProgram(RenderSystemAssetLoader.loadAssetString("roundrect.vert"), RenderSystemAssetLoader.loadAssetString("roundrect.frag"));
          this.buttonProgram = new ShaderProgram(RenderSystemAssetLoader.loadAssetString("button.vert"), RenderSystemAssetLoader.loadAssetString("button.frag"));
+         this.batchProgram = new ShaderProgram(RenderSystemAssetLoader.loadAssetString("roundrect_batch.vert"), RenderSystemAssetLoader.loadAssetString("roundrect_batch.frag"));
          System.out.println("[RoundRectShader] Shader loaded successfully!");
       } catch (Exception e) {
          System.err.println("[RoundRectShader] Failed to load shader:");

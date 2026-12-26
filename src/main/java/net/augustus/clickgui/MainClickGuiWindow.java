@@ -160,6 +160,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
    private final HashMap newMultiExpanded = new HashMap();
    private final HashMap newHoverAnimations = new HashMap();
    private final HashMap newSliderAnimations = new HashMap();
+   private final HashMap newPillGrids = new HashMap();
    private long newLastFrameNanos;
    private float newFrameDelta = 0.016F;
    private float newTabIndicatorX = Float.NaN;
@@ -418,6 +419,23 @@ public class MainClickGuiWindow extends ClickGuiWindow {
          this.startNanos = now;
          this.durationNanos = 1L;
       }
+   }
+
+   private static final class NewPillGrid {
+      int contentWidth;
+      Object sourceRef;
+      String languageKey = "";
+      int visibilitySignature;
+      int count;
+      String[] labels;
+      String[] hitTexts;
+      int[] sourceIndices;
+      int[] widths;
+      int[] textWidths;
+      int[] xs;
+      int[] ys;
+      int[] textColors;
+      int height;
    }
 
    private static final class NewSettingRow {
@@ -1319,31 +1337,151 @@ public class MainClickGuiWindow extends ClickGuiWindow {
    }
 
    private int getNewStringOptionsHeight(StringValue setting, int availableWidth) {
-      String[] options = setting.getOptions();
-      if (options == null || options.length == 0) {
-         return 0;
+      return this.getNewPillGrid(setting, availableWidth).height;
+   }
+
+   private int getNewNamedOptionsHeight(NamedOptionSetting setting, int availableWidth) {
+      return this.getNewPillGrid(setting, availableWidth).height;
+   }
+
+   private String getNewOptionLanguageKey() {
+      ClickGui clickGui = ClientManagers.moduleManager.clickGui;
+      if (clickGui != null && clickGui.settingNames != null && clickGui.settingNames.getSelectedValue() != null) {
+         return clickGui.settingNames.getSelectedValue();
       }
 
-      CustomFontUtil body = FontManager.rubikGuiBody;
-      int contentWidth = Math.max(60, availableWidth - 4);
-      int lines = 1;
-      int x = 0;
+      return "";
+   }
 
-      for (String option : options) {
-         if (option == null) {
-            continue;
+   /**
+    * Builds (and caches) the wrapped pill layout for a setting's selectable options. Long lists
+    * (e.g. BlocksToFastbreak with ~200 blocks) used to re-measure every label and relayout every
+    * frame, which caused visible stutter while expanded.
+    */
+   private NewPillGrid getNewPillGrid(Setting setting, int availableWidth) {
+      int contentWidth = Math.max(60, Math.max(60, availableWidth) - 4);
+      String languageKey = this.getNewOptionLanguageKey();
+      Object sourceRef = null;
+      int visibilitySignature = 0;
+      if (setting instanceof StringValue) {
+         sourceRef = ((StringValue)setting).getOptions();
+      } else if (setting instanceof NamedOptionSetting) {
+         sourceRef = ((NamedOptionSetting)setting).getOptions();
+      } else if (setting instanceof MultiOptionSetting) {
+         SelectableOption[] options = ((MultiOptionSetting)setting).getOptions();
+         sourceRef = options;
+         if (options != null) {
+            for (SelectableOption option : options) {
+               String name = option == null ? null : option.getName();
+               visibilitySignature = 31 * visibilitySignature + (option != null && option.isVisible() && name != null && !name.isEmpty() ? name.hashCode() : 0);
+            }
          }
+      } else if (setting instanceof MultiModeSetting) {
+         MultiModeSetting multiMode = (MultiModeSetting)setting;
+         int count = multiMode.getSubModeCount();
+         sourceRef = setting;
+         for (int i = 0; i < count; i++) {
+            String name = multiMode.getSubModeName(i);
+            visibilitySignature = 31 * visibilitySignature + (name != null && !name.isEmpty() ? name.hashCode() : 0);
+         }
+      }
 
-         int width = Math.min(contentWidth, this.getNewStringOptionWidth(body, setting, option));
-         if (x > 0 && x + width > contentWidth) {
-            lines++;
+      NewPillGrid cached = (NewPillGrid)this.newPillGrids.get(setting);
+      if (cached != null
+         && cached.contentWidth == contentWidth
+         && cached.sourceRef == sourceRef
+         && cached.visibilitySignature == visibilitySignature
+         && cached.languageKey.equals(languageKey)) {
+         return cached;
+      }
+
+      ArrayList<String> labels = new ArrayList<>();
+      ArrayList<String> hitTexts = new ArrayList<>();
+      ArrayList<Integer> indices = new ArrayList<>();
+      if (setting instanceof StringValue) {
+         String[] options = ((StringValue)setting).getOptions();
+         if (options != null) {
+            for (int i = 0; i < options.length; i++) {
+               String option = options[i];
+               if (option == null) {
+                  continue;
+               }
+
+               labels.add(SettingNameManager.displayOption(setting, option));
+               hitTexts.add(option);
+               indices.add(i);
+            }
+         }
+      } else if (setting instanceof NamedOptionSetting) {
+         EnumSettingOption[] options = ((NamedOptionSetting)setting).getOptions();
+         if (options != null) {
+            for (int i = 0; i < options.length; i++) {
+               EnumSettingOption option = options[i];
+               String display = this.getNewNamedOptionDisplay((NamedOptionSetting)setting, option);
+               if (display == null) {
+                  continue;
+               }
+
+               labels.add(display);
+               hitTexts.add(option.getDisplayName());
+               indices.add(i);
+            }
+         }
+      } else if (setting instanceof MultiOptionSetting || setting instanceof MultiModeSetting) {
+         int count = this.getNewMultiOptionCount(setting);
+         for (int i = 0; i < count; i++) {
+            if (!this.isNewMultiOptionVisible(setting, i)) {
+               continue;
+            }
+
+            String raw = this.getNewMultiOptionName(setting, i);
+            String display = SettingNameManager.displayOption(setting, raw);
+            labels.add(display == null || display.isEmpty() ? raw : display);
+            hitTexts.add(String.valueOf(i));
+            indices.add(i);
+         }
+      }
+
+      NewPillGrid grid = new NewPillGrid();
+      grid.contentWidth = contentWidth;
+      grid.sourceRef = sourceRef;
+      grid.languageKey = languageKey;
+      grid.visibilitySignature = visibilitySignature;
+      grid.count = labels.size();
+      grid.labels = labels.toArray(new String[grid.count]);
+      grid.hitTexts = hitTexts.toArray(new String[grid.count]);
+      grid.sourceIndices = new int[grid.count];
+      grid.widths = new int[grid.count];
+      grid.textWidths = new int[grid.count];
+      grid.xs = new int[grid.count];
+      grid.ys = new int[grid.count];
+      grid.textColors = new int[grid.count];
+      CustomFontUtil body = FontManager.rubikGuiBody;
+      int x = 0;
+      int row = 0;
+      for (int i = 0; i < grid.count; i++) {
+         grid.sourceIndices[i] = indices.get(i);
+         String label = grid.labels[i] == null ? "" : grid.labels[i];
+         int textWidth = (int)body.getStringWidth(label);
+         int width = Math.min(contentWidth, Math.max(34, textWidth + 18));
+         if (row == 0) {
+            row = 1;
+            x = 0;
+         } else if (x > 0 && x + width > contentWidth) {
+            row++;
             x = 0;
          }
 
+         grid.textWidths[i] = textWidth;
+         grid.widths[i] = width;
+         grid.xs[i] = x;
+         grid.ys[i] = (row - 1) * 30;
          x += width + 6;
       }
 
-      return lines * 30 + 6;
+      grid.height = grid.count == 0 ? 0 : row * 30 + 6;
+      this.newPillGrids.put(setting, grid);
+      return grid;
    }
 
    private String getNewNamedOptionDisplay(NamedOptionSetting setting, EnumSettingOption option) {
@@ -1363,40 +1501,6 @@ public class MainClickGuiWindow extends ClickGuiWindow {
    private int getNewNamedOptionWidth(CustomFontUtil font, NamedOptionSetting setting, EnumSettingOption option) {
       String display = this.getNewNamedOptionDisplay(setting, option);
       return display == null ? 0 : Math.max(34, (int)font.getStringWidth(display) + 18);
-   }
-
-   private int getNewNamedOptionsHeight(NamedOptionSetting setting, int availableWidth) {
-      EnumSettingOption[] options = setting.getOptions();
-      if (options == null || options.length == 0) {
-         return 0;
-      }
-
-      CustomFontUtil body = FontManager.rubikGuiBody;
-      int contentWidth = Math.max(60, availableWidth - 4);
-      int lines = 0;
-      int x = 0;
-      int visibleCount = 0;
-
-      for (EnumSettingOption option : options) {
-         String display = this.getNewNamedOptionDisplay(setting, option);
-         if (display == null) {
-            continue;
-         }
-
-         int width = Math.min(contentWidth, this.getNewNamedOptionWidth(body, setting, option));
-         if (lines == 0) {
-            lines = 1;
-            x = 0;
-         } else if (x > 0 && x + width > contentWidth) {
-            lines++;
-            x = 0;
-         }
-
-         x += width + 6;
-         visibleCount++;
-      }
-
-      return visibleCount == 0 ? 0 : lines * 30 + 6;
    }
 
    private int getNewMultiOptionCount(Setting setting) {
@@ -1470,37 +1574,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
    }
 
    private int getNewMultiOptionsHeight(Setting setting, int availableWidth) {
-      int count = this.getNewMultiOptionCount(setting);
-      if (count <= 0) {
-         return 0;
-      }
-
-      CustomFontUtil body = FontManager.rubikGuiBody;
-      int contentWidth = Math.max(60, availableWidth - 4);
-      int lines = 0;
-      int x = 0;
-      int visibleCount = 0;
-
-      for (int i = 0; i < count; i++) {
-         if (!this.isNewMultiOptionVisible(setting, i)) {
-            continue;
-         }
-
-         String display = SettingNameManager.displayOption(setting, this.getNewMultiOptionName(setting, i));
-         int width = Math.min(contentWidth, Math.max(34, (int)body.getStringWidth(display) + 18));
-         if (lines == 0) {
-            lines = 1;
-            x = 0;
-         } else if (x > 0 && x + width > contentWidth) {
-            lines++;
-            x = 0;
-         }
-
-         x += width + 6;
-         visibleCount++;
-      }
-
-      return visibleCount == 0 ? 0 : lines * 30 + 6;
+      return this.getNewPillGrid(setting, availableWidth).height;
    }
 
    private int layoutNewSettingRows(Module module) {
@@ -2115,45 +2189,95 @@ public class MainClickGuiWindow extends ClickGuiWindow {
    }
 
    private void drawNewStringOptions(StringValue stringValue, int left, int right, int y, int mouseX, int mouseY) {
-      CustomFontUtil titleFont = FontManager.rubikGuiBody;
-      RoundRectShader shader = RoundRectShader.getInstance();
-      String[] options = stringValue.getOptions();
-      if (options == null) {
+      this.drawNewPillGrid(stringValue, HIT_STRING, left, right, y, mouseX, mouseY);
+   }
+
+   private boolean isNewPillSelected(Setting setting, int hitKind, String hitText, int sourceIndex) {
+      if (hitKind == HIT_STRING) {
+         String selected = ((StringValue)setting).getSelectedValue();
+         return hitText != null && hitText.equals(selected);
+      } else if (hitKind == HIT_NAMED_OPTION) {
+         EnumSettingOption[] options = ((NamedOptionSetting)setting).getOptions();
+         return options != null
+            && sourceIndex >= 0
+            && sourceIndex < options.length
+            && options[sourceIndex] != null
+            && options[sourceIndex].equals(((NamedOptionSetting)setting).getSelectedOption());
+      } else {
+         return this.isNewMultiOptionSelected(setting, sourceIndex);
+      }
+   }
+
+   /**
+    * Draws a wrapped option pill grid using cached geometry, one batched rounded-rect pass for all
+    * pill backgrounds and one batched text pass for all labels. This keeps large expanded lists
+    * (e.g. 198 blocks) to a handful of GL draw calls instead of hundreds per frame.
+    */
+   private void drawNewPillGrid(Setting setting, int hitKind, int left, int right, int y, int mouseX, int mouseY) {
+      NewPillGrid grid = this.getNewPillGrid(setting, Math.max(120, right - left));
+      if (grid.count <= 0) {
          return;
       }
 
+      CustomFontUtil titleFont = FontManager.rubikGuiBody;
+      RoundRectShader shader = RoundRectShader.getInstance();
       int chipsX = left + 2;
-      int maxRight = right - 2;
-      int contentWidth = Math.max(60, maxRight - chipsX);
+      int pillYBase = y + 4;
       int pillH = 24;
-      int pillY = y + 4;
-      int pillX = chipsX;
+      boolean longGrid = grid.count > 24;
+      int surface = newSurfaceColor();
+      int surfaceHover = newSurfaceHoverColor();
+      int accent = newAccentColor();
+      int dimText = newDimTextColor();
+      int textColor = newTextColor();
+      int brightText = newColorMix(textColor, 0xFFFFFFFF, 0.65F);
+      int id = System.identityHashCode(setting);
+      String selectionPrefix = hitKind == HIT_STRING ? "strPill#" : (hitKind == HIT_NAMED_OPTION ? "namedPill#" : "multiPill#");
+      String hoverPrefix = hitKind == HIT_STRING ? "pillHover#" : (hitKind == HIT_NAMED_OPTION ? "namedPillHover#" : "multiPillHover#");
 
-      for (int i = 0; i < options.length; i++) {
-         if (options[i] == null) {
-            continue;
-         }
-
-         String option = SettingNameManager.displayOption(stringValue, options[i]);
-         int pillW = Math.min(contentWidth, Math.max(34, (int)titleFont.getStringWidth(option) + 18));
-         if (pillX > chipsX && pillX + pillW > maxRight) {
-            pillX = chipsX;
-            pillY += 30;
-         }
-
-         boolean selected = options[i].equals(stringValue.getSelectedValue());
+      shader.beginRoundedRectBatch(6.0F);
+      for (int i = 0; i < grid.count; i++) {
+         int pillX = chipsX + grid.xs[i];
+         int pillY = pillYBase + grid.ys[i];
+         int pillW = grid.widths[i];
+         boolean selected = this.isNewPillSelected(setting, hitKind, grid.hitTexts[i], grid.sourceIndices[i]);
          boolean hovered = newInside(pillX, pillY, pillX + pillW, pillY + pillH, mouseX, mouseY);
-         String animKey = "strPill#" + System.identityHashCode(stringValue) + "#" + i;
-         float hover = this.animateNew(this.newHoverAnimations, "pillHover#" + System.identityHashCode(stringValue) + "#" + i, hovered ? 1.0F : 0.0F, 18.0F);
-         float selection = this.animateNew(this.newSwitchAnimations, animKey, selected ? 1.0F : 0.0F, 16.0F);
-         int baseFill = newColorMix(newSurfaceColor(), newSurfaceHoverColor(), hover);
-         int pillFill = newColorMix(baseFill, newAccentColor(), selection);
-         int pillText = newColorMix(newDimTextColor(), newColorMix(newTextColor(), 0xFFFFFFFF, 0.65F), selection);
-         shader.drawRoundedRect2((float)pillX, (float)pillY, (float)pillW, (float)pillH, 6.0F, pillFill);
-         titleFont.drawString(option, pillX + (pillW - (int)titleFont.getStringWidth(option)) / 2, pillY + (pillH - (int)titleFont.getFontHeight()) / 2 + 1, pillText);
-         this.newHitTargets.add(new NewHitTarget(HIT_STRING, pillX, pillY, pillX + pillW, pillY + pillH, stringValue, options[i]));
-         pillX += pillW + 6;
+         float hover;
+         float selection;
+         if (longGrid) {
+            hover = hovered ? 1.0F : 0.0F;
+            selection = selected ? 1.0F : 0.0F;
+         } else {
+            hover = this.animateNew(this.newHoverAnimations, hoverPrefix + id + "#" + i, hovered ? 1.0F : 0.0F, 18.0F);
+            selection = this.animateNew(this.newSwitchAnimations, selectionPrefix + id + "#" + i, selected ? 1.0F : 0.0F, 16.0F);
+         }
+
+         int pillFill;
+         int pillText;
+         if (longGrid) {
+            pillFill = selected ? accent : (hovered ? surfaceHover : surface);
+            pillText = selected ? brightText : (hovered ? textColor : dimText);
+         } else {
+            int baseFill = newColorMix(surface, surfaceHover, hover);
+            pillFill = newColorMix(baseFill, accent, selection);
+            pillText = newColorMix(dimText, brightText, selection);
+         }
+
+         grid.textColors[i] = pillText;
+         shader.queueRoundedRect((float)pillX, (float)pillY, (float)pillW, (float)pillH, pillFill);
       }
+      shader.endRoundedRectBatch();
+
+      int fontHeight = (int)titleFont.getFontHeight();
+      titleFont.beginStringBatch();
+      for (int i = 0; i < grid.count; i++) {
+         int pillX = chipsX + grid.xs[i];
+         int pillY = pillYBase + grid.ys[i];
+         int pillW = grid.widths[i];
+         titleFont.drawStringBatch(grid.labels[i], pillX + (pillW - grid.textWidths[i]) / 2, pillY + (pillH - fontHeight) / 2 + 1, grid.textColors[i]);
+         this.newHitTargets.add(new NewHitTarget(hitKind, pillX, pillY, pillX + pillW, pillY + pillH, setting, grid.hitTexts[i]));
+      }
+      titleFont.endStringBatch();
    }
 
    private void drawNewNamedHeader(
@@ -2204,46 +2328,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
    }
 
    private void drawNewNamedOptions(NamedOptionSetting setting, int left, int right, int y, int mouseX, int mouseY) {
-      CustomFontUtil titleFont = FontManager.rubikGuiBody;
-      RoundRectShader shader = RoundRectShader.getInstance();
-      EnumSettingOption[] options = setting.getOptions();
-      if (options == null) {
-         return;
-      }
-
-      int chipsX = left + 2;
-      int maxRight = right - 2;
-      int contentWidth = Math.max(60, maxRight - chipsX);
-      int pillH = 24;
-      int pillY = y + 4;
-      int pillX = chipsX;
-
-      for (int i = 0; i < options.length; i++) {
-         EnumSettingOption option = options[i];
-         String display = this.getNewNamedOptionDisplay(setting, option);
-         if (display == null) {
-            continue;
-         }
-
-         int pillW = Math.min(contentWidth, Math.max(34, (int)titleFont.getStringWidth(display) + 18));
-         if (pillX > chipsX && pillX + pillW > maxRight) {
-            pillX = chipsX;
-            pillY += 30;
-         }
-
-         boolean selected = option.equals(setting.getSelectedOption());
-         boolean hovered = newInside(pillX, pillY, pillX + pillW, pillY + pillH, mouseX, mouseY);
-         String animKey = "namedPill#" + System.identityHashCode(setting) + "#" + i;
-         float hover = this.animateNew(this.newHoverAnimations, "namedPillHover#" + System.identityHashCode(setting) + "#" + i, hovered ? 1.0F : 0.0F, 18.0F);
-         float selection = this.animateNew(this.newSwitchAnimations, animKey, selected ? 1.0F : 0.0F, 16.0F);
-         int baseFill = newColorMix(newSurfaceColor(), newSurfaceHoverColor(), hover);
-         int pillFill = newColorMix(baseFill, newAccentColor(), selection);
-         int pillText = newColorMix(newDimTextColor(), newColorMix(newTextColor(), 0xFFFFFFFF, 0.65F), selection);
-         shader.drawRoundedRect2((float)pillX, (float)pillY, (float)pillW, (float)pillH, 6.0F, pillFill);
-         titleFont.drawString(display, pillX + (pillW - (int)titleFont.getStringWidth(display)) / 2, pillY + (pillH - (int)titleFont.getFontHeight()) / 2 + 1, pillText);
-         this.newHitTargets.add(new NewHitTarget(HIT_NAMED_OPTION, pillX, pillY, pillX + pillW, pillY + pillH, setting, option.getDisplayName()));
-         pillX += pillW + 6;
-      }
+      this.drawNewPillGrid(setting, HIT_NAMED_OPTION, left, right, y, mouseX, mouseY);
    }
 
    private void drawNewMultiHeader(Setting setting, NewSettingRow row, int left, int right, int y, float rowHover, int mouseX, int mouseY) {
@@ -2289,42 +2374,7 @@ public class MainClickGuiWindow extends ClickGuiWindow {
    }
 
    private void drawNewMultiOptions(Setting setting, int left, int right, int y, int mouseX, int mouseY) {
-      CustomFontUtil titleFont = FontManager.rubikGuiBody;
-      RoundRectShader shader = RoundRectShader.getInstance();
-      int count = this.getNewMultiOptionCount(setting);
-      int chipsX = left + 2;
-      int maxRight = right - 2;
-      int contentWidth = Math.max(60, maxRight - chipsX);
-      int pillH = 24;
-      int pillY = y + 4;
-      int pillX = chipsX;
-
-      for (int i = 0; i < count; i++) {
-         if (!this.isNewMultiOptionVisible(setting, i)) {
-            continue;
-         }
-
-         String rawName = this.getNewMultiOptionName(setting, i);
-         String option = SettingNameManager.displayOption(setting, rawName);
-         int pillW = Math.min(contentWidth, Math.max(34, (int)titleFont.getStringWidth(option) + 18));
-         if (pillX > chipsX && pillX + pillW > maxRight) {
-            pillX = chipsX;
-            pillY += 30;
-         }
-
-         boolean selected = this.isNewMultiOptionSelected(setting, i);
-         boolean hovered = newInside(pillX, pillY, pillX + pillW, pillY + pillH, mouseX, mouseY);
-         String animKey = "multiPill#" + System.identityHashCode(setting) + "#" + i;
-         float hover = this.animateNew(this.newHoverAnimations, "multiPillHover#" + System.identityHashCode(setting) + "#" + i, hovered ? 1.0F : 0.0F, 18.0F);
-         float selection = this.animateNew(this.newSwitchAnimations, animKey, selected ? 1.0F : 0.0F, 16.0F);
-         int baseFill = newColorMix(newSurfaceColor(), newSurfaceHoverColor(), hover);
-         int pillFill = newColorMix(baseFill, newAccentColor(), selection);
-         int pillText = newColorMix(newDimTextColor(), newColorMix(newTextColor(), 0xFFFFFFFF, 0.65F), selection);
-         shader.drawRoundedRect2((float)pillX, (float)pillY, (float)pillW, (float)pillH, 6.0F, pillFill);
-         titleFont.drawString(option, pillX + (pillW - (int)titleFont.getStringWidth(option)) / 2, pillY + (pillH - (int)titleFont.getFontHeight()) / 2 + 1, pillText);
-         this.newHitTargets.add(new NewHitTarget(HIT_MULTI_OPTION, pillX, pillY, pillX + pillW, pillY + pillH, setting, String.valueOf(i)));
-         pillX += pillW + 6;
-      }
+      this.drawNewPillGrid(setting, HIT_MULTI_OPTION, left, right, y, mouseX, mouseY);
    }
 
    private void drawNewConfigsPanel(int mouseX, int mouseY, int contentX, int contentRight) {
