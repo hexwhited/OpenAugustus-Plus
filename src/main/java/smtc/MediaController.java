@@ -7,6 +7,7 @@ import net.minecraft.util.ResourceLocation;
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
+import java.util.Objects;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -19,7 +20,7 @@ public final class MediaController {
     private static final MediaController instance = new MediaController();
 
     @Getter private final ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor();;
-    @Getter private volatile TrackInfo current = TrackInfo.EMPTY;
+    @Getter private volatile TrackInfo currentInfo = TrackInfo.EMPTY;
     @Getter private volatile BufferedImage artworkImage;
 
     @Getter @Setter
@@ -33,9 +34,12 @@ public final class MediaController {
 
     private volatile DynamicTexture dynamicTexture;
 
+    @Getter private boolean active = false;
+
     public void start() {
         if (!SmtcNative.nInit()) return;
-        executor.scheduleWithFixedDelay(this::tick, 0L, 200L, TimeUnit.MILLISECONDS);
+        executor.scheduleWithFixedDelay(this::tick, 0L, 50L, TimeUnit.MILLISECONDS);
+        active = true;
     }
 
     private void tick() {
@@ -44,15 +48,17 @@ public final class MediaController {
 
             if (changed == null) return;
 
-            if (!changed.isAvailable()) {
-                current = new TrackInfo(-253, "No information.", "", TrackInfo.Status.CLOSED.ordinal(), true, null);
-                setLastArtworkImage(null);
+            String title = changed.getTitle();
+            String artist = changed.getArtist();
+            int playbackStatus = changed.getPlaybackStatus();
+
+            TrackInfo current = getCurrentInfo();
+
+            if (Objects.equals(title, current.getTitle()) && Objects.equals(artist, current.getArtist()) && playbackStatus == current.getPlaybackStatus()) {
+                return;
             }
 
-            if (changed.isAvailable()) {
-                lastVersion = changed.getVersion();
-                current = changed;
-            }
+            updateInfo(changed);
 
             byte[] bytes = changed.getArtworkBytes();
 
@@ -63,15 +69,24 @@ public final class MediaController {
                     mc.addScheduledTask(() -> updateTexture(image));
                 }
             } else {
-                if (current.getVersion() != -253) {
+                if (currentInfo.getVersion() != -253) {
                     mc.addScheduledTask(this::deleteTexture);
                 }
             }
 
             artworkVersion = changed.getVersion();
-
         } catch (Throwable e) {
-            System.out.println(e.getMessage());
+            e.printStackTrace();
+        }
+    }
+
+    private void updateInfo(TrackInfo info) {
+        if (info.isAvailable()) {
+            lastVersion = info.getVersion();
+            currentInfo = info;
+        } else {
+            currentInfo = new TrackInfo(-253, "No information.", "", TrackInfo.Status.CLOSED.ordinal(), true, null);
+            setLastArtworkImage(null);
         }
     }
 
@@ -99,7 +114,7 @@ public final class MediaController {
 
         dynamicTexture = new DynamicTexture(image);
 
-        String name = "song_image_" + current.getTitle();
+        String name = "song_image_" + currentInfo.getTitle();
 
         ResourceLocation songImage =
             mc.getTextureManager().getDynamicTextureLocation(
@@ -112,32 +127,32 @@ public final class MediaController {
     }
 
     public boolean next() {
-        if (!current.isAvailable()) return false;
+        if (!currentInfo.isAvailable()) return false;
         return SmtcNative.nNext();
     }
 
     public boolean prev() {
-        if (!current.isAvailable()) return false;
+        if (!currentInfo.isAvailable()) return false;
         return SmtcNative.nPrev();
     }
 
     public boolean stop() {
-        if (!current.isAvailable()) return false;
+        if (!currentInfo.isAvailable()) return false;
         return SmtcNative.nStop();
     }
 
     public boolean playPause() {
-        if (!current.isAvailable()) return false;
+        if (!currentInfo.isAvailable()) return false;
         return SmtcNative.nTogglePlayPause();
     }
 
     public boolean play() {
-        if (!current.isAvailable()) return false;
+        if (!currentInfo.isAvailable()) return false;
         return SmtcNative.nPlay();
     }
 
     public boolean pause() {
-        if (!current.isAvailable()) return false;
+        if (!currentInfo.isAvailable()) return false;
         return SmtcNative.nPause();
     }
 

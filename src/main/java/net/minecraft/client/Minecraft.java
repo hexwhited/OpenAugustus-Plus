@@ -6492,6 +6492,10 @@ public class Minecraft implements IThreadListener {
       }
    }
 
+   public Framebuffer getWorldFramebuffer() {
+      return this.framebufferMc;
+   }
+
    public Framebuffer getFramebuffer() {
       return BlurShadowManager.isHudCompositionActive() ? this.blurFramebuffer : this.framebufferMc;
    }

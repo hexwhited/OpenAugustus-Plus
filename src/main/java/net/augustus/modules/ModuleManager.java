@@ -155,6 +155,7 @@ import net.augustus.modules.render.CustomItemPos;
 import net.augustus.modules.render.CustomSkin;
 import net.augustus.modules.render.CustomZoom;
 import net.augustus.modules.render.DebugInformation;
+import net.augustus.modules.render.DynamicIsland;
 import net.augustus.modules.render.ESP;
 import net.augustus.modules.render.Emojify;
 import net.augustus.modules.render.EntityColor;
@@ -297,6 +298,7 @@ public class ModuleManager {
    public final LegacyAnimations legacyAnimations;
    public final BlockOverlay blockOverlay;
    public final Coordinates coordinates;
+   public final DynamicIsland dynamicIsland;
    public final CustomHurtCam customHurtCam;
    public final AntiInvisibles antiInvisibles;
    public final FovArrows fovArrows;
@@ -550,6 +552,7 @@ public class ModuleManager {
       this.legacyAnimations = new LegacyAnimations();
       this.blockOverlay = new BlockOverlay();
       this.coordinates = new Coordinates();
+      this.dynamicIsland = new DynamicIsland();
       this.customHurtCam = new CustomHurtCam();
       this.antiInvisibles = new AntiInvisibles();
       this.fovArrows = new FovArrows();
