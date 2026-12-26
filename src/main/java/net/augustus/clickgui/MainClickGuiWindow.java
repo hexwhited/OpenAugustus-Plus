@@ -356,9 +356,9 @@ public class MainClickGuiWindow extends ClickGuiWindow {
    private static final class NewHitTarget {
       final int kind;
       final int x1;
-      final int y1;
+      int y1;
       final int x2;
-      final int y2;
+      int y2;
       final int auxX;
       final int auxW;
       final Object target;
@@ -1181,9 +1181,14 @@ public class MainClickGuiWindow extends ClickGuiWindow {
                boolean blockPanelHits = row.panelOptions && row.groupExpansion < 0.999F;
                for (int hitIndex = this.newHitTargets.size() - 1; hitIndex >= hitCountBefore; hitIndex--) {
                   NewHitTarget hit = (NewHitTarget)this.newHitTargets.get(hitIndex);
-                  boolean verticallyVisible = !blockPanelHits && hit.y1 >= visibleTop && hit.y2 <= visibleBottom;
-                  if (!verticallyVisible) {
+                  if (blockPanelHits) {
                      this.newHitTargets.remove(hitIndex);
+                  } else {
+                     hit.y1 = Math.max(hit.y1, visibleTop);
+                     hit.y2 = Math.min(hit.y2, visibleBottom);
+                     if (hit.y2 <= hit.y1) {
+                        this.newHitTargets.remove(hitIndex);
+                     }
                   }
                }
             }
