@@ -2380,17 +2380,21 @@ public class MainClickGuiWindow extends ClickGuiWindow {
       this.contextMenuModule = null;
       this.contextMenuCategory = null;
       this.searchField.setFocused(false);
+      if (!this.searchField.getText().isEmpty()) {
+         this.searchField.setText("");
+         this.lastSearchText = "";
+      }
+
       this.newMoreMenuOpen = false;
       this.newMenuModule = null;
       this.newDraggingDouble = null;
       this.cancelNewDoubleEditing();
       this.newLastDoubleValueClick = null;
       this.newActiveSetting = null;
-      this.newConfigsSelected = false;
-      this.newSettingsScrollOffset = 0;
       this.newGroupAnimations.clear();
       this.newSliderAnimations.clear();
-      this.clearSearch();
+      this.newModuleScrollBar.resetPendingScroll();
+      this.newSettingsScrollBar.resetPendingScroll();
    }
 
    @Override
