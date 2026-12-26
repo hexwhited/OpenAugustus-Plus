@@ -188,9 +188,13 @@ public class CommandManager implements ChatListener {
 
       if (argIndex == 1) {
          String subCommand = args[0].toLowerCase(Locale.ROOT);
-         if ("friend".equals(commandName)
-            && ("add".equals(subCommand) || "permaadd".equals(subCommand) || "remove".equals(subCommand))) {
-            return this.getPlayerNames();
+         if ("friend".equals(commandName)) {
+            if ("add".equals(subCommand) || "permaadd".equals(subCommand)) {
+               return this.getOnlinePlayerNames();
+            }
+            if ("remove".equals(subCommand)) {
+               return this.getFriendNames();
+            }
          }
 
          if ("bind".equals(commandName)) {
@@ -198,7 +202,7 @@ public class CommandManager implements ChatListener {
          }
 
          if ("customskin".equals(commandName) && ("set".equals(subCommand) || "name".equals(subCommand))) {
-            return this.getPlayerNames();
+            return this.getOnlinePlayerNames();
          }
 
          if ("autoregister".equals(commandName) && "get".equals(subCommand)) {
@@ -232,9 +236,8 @@ public class CommandManager implements ChatListener {
       return new ArrayList<>(names);
    }
 
-   private List<String> getPlayerNames() {
+   private List<String> getOnlinePlayerNames() {
       Set<String> names = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
-      MidClick midClick = ClientManagers.moduleManager != null ? ClientManagers.moduleManager.midClick : null;
       String selfName = null;
       try {
          Minecraft minecraft = Minecraft.getMinecraft();
@@ -260,9 +263,18 @@ public class CommandManager implements ChatListener {
             }
          }
       } catch (Exception e) {
-         // Still offer friends below if world access fails.
+         // Return whatever online names were collected before the failure.
       }
 
+      if (selfName != null) {
+         names.remove(selfName);
+      }
+      return new ArrayList<>(names);
+   }
+
+   private List<String> getFriendNames() {
+      Set<String> names = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+      MidClick midClick = ClientManagers.moduleManager != null ? ClientManagers.moduleManager.midClick : null;
       if (midClick != null) {
          for (Object object : midClick.friends) {
             if (object instanceof String) {
@@ -279,10 +291,6 @@ public class CommandManager implements ChatListener {
                this.addPlayerName(names, (String)object);
             }
          }
-      }
-
-      if (selfName != null) {
-         names.remove(selfName);
       }
       return new ArrayList<>(names);
    }
