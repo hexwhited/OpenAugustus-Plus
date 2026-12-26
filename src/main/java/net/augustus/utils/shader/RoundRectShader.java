@@ -6,17 +6,17 @@ import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.renderer.WorldRenderer;
 import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
-import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL13;
+import org.lwjgl.opengl.GL20;
 
 public class RoundRectShader {
    private boolean wasBlendEnabled;
    private boolean wasTexture2DEnabled;
    private final ShaderProgram shaderProgram;
    private final ShaderProgram buttonProgram;
-   private final ShaderProgram batchProgram;
    private boolean batchActive;
    private boolean wasAlphaEnabled;
+   private int batchSizeLoc;
+   private int batchPositionLoc;
    private static RoundRectShader instance;
 
    public void beginRoundedRectBatch(float radius, int color) {
@@ -25,8 +25,12 @@ public class RoundRectShader {
       }
 
       this.pushGlState();
-      this.batchProgram.bind();
-      this.batchProgram.setUniform1f("radius", radius);
+      this.shaderProgram.bind();
+      this.batchSizeLoc = this.shaderProgram.getUniformLocation("size");
+      this.batchPositionLoc = this.shaderProgram.getUniformLocation("position");
+      GL20.glUniform1f(this.shaderProgram.getUniformLocation("radius"), radius);
+      float zero = 0.0F;
+      GL20.glUniform4f(this.shaderProgram.getUniformLocation("cornerRadius"), zero, zero, zero, zero);
       float a = (float)(color >> 24 & 0xFF) / 255.0F;
       float r = (float)(color >> 16 & 0xFF) / 255.0F;
       float g = (float)(color >> 8 & 0xFF) / 255.0F;
@@ -35,9 +39,11 @@ public class RoundRectShader {
          a = 1.0F;
       }
 
-      this.batchProgram.setUniform4f("batchColor", r, g, b, a);
+      GL20.glUniform2f(this.shaderProgram.getUniformLocation("color_rg"), r, g);
+      GL20.glUniform2f(this.shaderProgram.getUniformLocation("color_ba"), b, a);
+      GL20.glUniform1i(this.shaderProgram.getUniformLocation("outline"), 0);
+      GL20.glUniform1f(this.shaderProgram.getUniformLocation("lineWidth"), 0.0F);
       this.batchActive = true;
-      GL11.glBegin(GL11.GL_QUADS);
    }
 
    public void queueRoundedRect(float x, float y, float width, float height) {
@@ -45,15 +51,9 @@ public class RoundRectShader {
          return;
       }
 
-      this.batchVertex(x, y, 0.0F, 0.0F, width, height);
-      this.batchVertex(x + width, y, width, 0.0F, width, height);
-      this.batchVertex(x + width, y + height, width, height, width, height);
-      this.batchVertex(x, y + height, 0.0F, height, width, height);
-   }
-
-   private void batchVertex(float x, float y, float localX, float localY, float width, float height) {
-      GL13.glMultiTexCoord4f(GL13.GL_TEXTURE0, localX, localY, width, height);
-      GL11.glVertex2f(x, y);
+      GL20.glUniform2f(this.batchSizeLoc, width, height);
+      GL20.glUniform2f(this.batchPositionLoc, x, y);
+      this.drawQuad(x, y, width, height);
    }
 
    public void endRoundedRectBatch() {
@@ -61,8 +61,7 @@ public class RoundRectShader {
          return;
       }
 
-      GL11.glEnd();
-      this.batchProgram.unbind();
+      this.shaderProgram.unbind();
       this.popGlState();
       this.batchActive = false;
    }
@@ -238,7 +237,6 @@ public class RoundRectShader {
       try {
          this.shaderProgram = new ShaderProgram(RenderSystemAssetLoader.loadAssetString("roundrect.vert"), RenderSystemAssetLoader.loadAssetString("roundrect.frag"));
          this.buttonProgram = new ShaderProgram(RenderSystemAssetLoader.loadAssetString("button.vert"), RenderSystemAssetLoader.loadAssetString("button.frag"));
-         this.batchProgram = new ShaderProgram(RenderSystemAssetLoader.loadAssetString("roundrect_batch.vert"), RenderSystemAssetLoader.loadAssetString("roundrect_batch.frag"));
          System.out.println("[RoundRectShader] Shader loaded successfully!");
       } catch (Exception e) {
          System.err.println("[RoundRectShader] Failed to load shader:");
